@@ -67,7 +67,7 @@ export type PieceState = 'Neuf' | 'Bon état' | 'Très bon état' | 'État moyen
 
 export interface HistoryEntry {
   _id?: string
-  type: 'vente' | 'ajout' | 'modif' | 'suppression' | 'connexion'
+  type: 'vente' | 'ajout' | 'modif' | 'suppression' | 'connexion' | 'retour'
   ref: string
   name: string
   qty?: number
@@ -76,6 +76,8 @@ export interface HistoryEntry {
   remise?: number
   payment?: string
   client?: string
+  /** N° de ticket de la vente comptoir, ou n° du bon de retour. */
+  ticket?: string
   user: string
   device?: string
   ts: number
@@ -96,6 +98,10 @@ export interface UserPermissions {
   magasinier?: boolean
   vendeur?: boolean
   historique?: boolean
+  /** Personne de confiance : dérogations, pointage des avoirs fournisseur. */
+  responsable?: boolean
+  /** Livreur : valide par scan la remise des retours au fournisseur. */
+  livreur?: boolean
 }
 
 export interface CartItem {
@@ -245,4 +251,112 @@ export interface Lead {
   page: string
   status: LeadStatus
   createdAt: string
+}
+
+/** Réception d'une pièce : prix d'achat et n° de BL / facture (table `stock_receipts`). */
+export interface StockReceipt {
+  id: string
+  pieceId: string | null
+  supplierName: string
+  qty: number
+  /** Prix d'achat unitaire HT ; null = non renseigné. */
+  unitCost: number | null
+  docRef: string
+  receivedAt: string
+}
+
+/**
+ * Bon de retour fournisseur.
+ *  - preparation : pièces sorties du stock vendable, à faire valider par le livreur
+ *  - remis : remis au fournisseur, avoir ou remboursement attendu
+ *  - solde : avoir reçu et pointé (ou remboursement, ou clôture sans avoir)
+ *  - annule : abandonné avant la remise, pièces réintégrées
+ */
+export type SupplierReturnStatus = 'preparation' | 'remis' | 'solde' | 'annule'
+export const SUPPLIER_RETURN_STATUS_LABELS: Record<SupplierReturnStatus, string> = {
+  preparation: 'À retourner',
+  remis: 'Avoir en attente',
+  solde: 'Soldé',
+  annule: 'Annulé',
+}
+
+export type SupplierReturnReason =
+  | 'erreur-commande' | 'erreur-modele' | 'defectueuse' | 'endommagee' | 'surstock' | 'retour-client' | 'autre'
+export const SUPPLIER_RETURN_REASON_LABELS: Record<SupplierReturnReason, string> = {
+  'erreur-commande': 'Erreur de commande',
+  'erreur-modele': 'Mauvais modèle / non compatible',
+  defectueuse: 'Pièce défectueuse',
+  endommagee: 'Abîmée à la livraison',
+  surstock: 'Invendue / surstock',
+  'retour-client': 'Retour ou garantie client',
+  autre: 'Autre',
+}
+
+export type SupplierCreditKind = 'avoir' | 'remboursement' | 'aucun'
+
+export interface SupplierReturnLine {
+  id: string
+  returnId: string
+  pieceId: string | null
+  /** Faux pour une pièce jamais référencée (aucun mouvement de stock). */
+  fromStock: boolean
+  ref: string
+  supplierRef: string
+  ean: string
+  name: string
+  qty: number
+  qtyScanned: number
+  qtyRefused: number
+  refusedOutcome: 'restock' | 'perte' | null
+  refusedNote: string
+  /** Prix d'achat unitaire HT attendu en avoir ; null = inconnu. */
+  unitCost: number | null
+  purchaseDoc: string
+  reason: SupplierReturnReason
+  reasonNote: string
+  scannedAt: string | null
+}
+
+export interface SupplierReturn {
+  id: string
+  number: string
+  supplierId: string
+  status: SupplierReturnStatus
+  notes: string
+  rmaNumber: string
+  createdBy: string | null
+  createdAt: string
+  handedBy: string | null
+  handedAt: string | null
+  receiverName: string
+  /** Chemin de la photo du bon tamponné dans le bucket privé `documents`. */
+  proofPath: string
+  creditKind: SupplierCreditKind | null
+  creditNumber: string
+  creditAmount: number | null
+  creditDate: string | null
+  deductedInvoice: string
+  settledAt: string | null
+  lines: SupplierReturnLine[]
+}
+
+/** Ligne du journal de caisse (table `cash_entries`) ; montant signé. */
+export interface CashEntry {
+  id: string
+  kind: 'vente' | 'remboursement-client' | 'acompte' | 'reglement' | 'remboursement-fournisseur' | 'entree' | 'sortie'
+  amount: number
+  payment: string | null
+  label: string
+  note: string
+  userId: string | null
+  createdAt: string
+}
+export const CASH_KIND_LABELS: Record<CashEntry['kind'], string> = {
+  vente: 'Vente',
+  'remboursement-client': 'Remboursement client',
+  acompte: 'Acompte',
+  reglement: 'Règlement',
+  'remboursement-fournisseur': 'Remboursement fournisseur',
+  entree: 'Entrée de caisse',
+  sortie: 'Sortie de caisse',
 }

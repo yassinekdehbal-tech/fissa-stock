@@ -30,6 +30,8 @@ export const useUsersStore = defineStore('users', () => {
         magasinier: p.perm_magasinier,
         vendeur: p.perm_vendeur,
         historique: p.perm_historique,
+        responsable: p.perm_responsable,
+        livreur: p.perm_livreur,
       },
     }
   }
@@ -85,6 +87,17 @@ export const useUsersStore = defineStore('users', () => {
     const err = await callAdmin({ action: 'create', login: login.trim(), password: pwd, name, perms, role: 'user' })
     if (err) return err
     await fetchAll()
+    // La fonction Edge ne pose que les trois permissions d'origine : les deux
+    // nouvelles sont écrites ici, sur le profil qui vient d'être créé (RLS admin).
+    if (perms.responsable || perms.livreur) {
+      const key = login.trim().toLowerCase()
+      const created = users.value.find((u) => u.id.toLowerCase() === key)
+      if (created?._id) {
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        await supabase.from('profiles').update({ perm_responsable: !!perms.responsable, perm_livreur: !!perms.livreur } as any).eq('id', created._id)
+        await fetchAll()
+      }
+    }
     return null
   }
 
@@ -96,6 +109,8 @@ export const useUsersStore = defineStore('users', () => {
         perm_magasinier: !!perms.magasinier,
         perm_vendeur: !!perms.vendeur,
         perm_historique: !!perms.historique,
+        perm_responsable: !!perms.responsable,
+        perm_livreur: !!perms.livreur,
       } as any)
       .eq('id', fbId)
     let err: string | null = null

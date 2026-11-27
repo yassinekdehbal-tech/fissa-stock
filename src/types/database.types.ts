@@ -593,7 +593,9 @@ export type Database = {
           name: string | null
           org_id: string
           perm_historique: boolean
+          perm_livreur: boolean
           perm_magasinier: boolean
+          perm_responsable: boolean
           perm_vendeur: boolean
           role: Database['public']['Enums']['user_role']
           updated_at: string
@@ -605,7 +607,9 @@ export type Database = {
           name?: string | null
           org_id?: string
           perm_historique?: boolean
+          perm_livreur?: boolean
           perm_magasinier?: boolean
+          perm_responsable?: boolean
           perm_vendeur?: boolean
           role?: Database['public']['Enums']['user_role']
           updated_at?: string
@@ -617,7 +621,9 @@ export type Database = {
           name?: string | null
           org_id?: string
           perm_historique?: boolean
+          perm_livreur?: boolean
           perm_magasinier?: boolean
+          perm_responsable?: boolean
           perm_vendeur?: boolean
           role?: Database['public']['Enums']['user_role']
           updated_at?: string
@@ -700,6 +706,7 @@ export type Database = {
           created_at: string
           discount: number
           id: string
+          number: string | null
           payment: Database['public']['Enums']['payment_method'] | null
           total: number
           user_id: string | null
@@ -709,6 +716,7 @@ export type Database = {
           created_at?: string
           discount?: number
           id?: string
+          number?: string | null
           payment?: Database['public']['Enums']['payment_method'] | null
           total?: number
           user_id?: string | null
@@ -718,6 +726,7 @@ export type Database = {
           created_at?: string
           discount?: number
           id?: string
+          number?: string | null
           payment?: Database['public']['Enums']['payment_method'] | null
           total?: number
           user_id?: string | null
@@ -796,6 +805,240 @@ export type Database = {
           ref?: string | null
           type?: Database['public']['Enums']['movement_type']
           user_id?: string | null
+        }
+        Relationships: []
+      }
+      cash_entries: {
+        Row: {
+          amount: number
+          created_at: string
+          id: string
+          kind: string
+          label: string
+          note: string
+          org_id: string
+          payment: Database['public']['Enums']['payment_method'] | null
+          sale_id: string | null
+          supplier_return_id: string | null
+          user_id: string | null
+        }
+        Insert: {
+          amount: number
+          created_at?: string
+          id?: string
+          kind: string
+          label?: string
+          note?: string
+          org_id?: string
+          payment?: Database['public']['Enums']['payment_method'] | null
+          sale_id?: string | null
+          supplier_return_id?: string | null
+          user_id?: string | null
+        }
+        Update: {
+          amount?: number
+          created_at?: string
+          id?: string
+          kind?: string
+          label?: string
+          note?: string
+          org_id?: string
+          payment?: Database['public']['Enums']['payment_method'] | null
+          sale_id?: string | null
+          supplier_return_id?: string | null
+          user_id?: string | null
+        }
+        Relationships: []
+      }
+      stock_receipts: {
+        Row: {
+          doc_ref: string
+          id: string
+          name: string
+          org_id: string
+          piece_id: string | null
+          qty: number
+          received_at: string
+          ref: string
+          supplier_id: string | null
+          supplier_name: string
+          unit_cost: number | null
+          user_id: string | null
+        }
+        Insert: {
+          doc_ref?: string
+          id?: string
+          name?: string
+          org_id?: string
+          piece_id?: string | null
+          qty: number
+          received_at?: string
+          ref?: string
+          supplier_id?: string | null
+          supplier_name?: string
+          unit_cost?: number | null
+          user_id?: string | null
+        }
+        Update: {
+          doc_ref?: string
+          id?: string
+          name?: string
+          org_id?: string
+          piece_id?: string | null
+          qty?: number
+          received_at?: string
+          ref?: string
+          supplier_id?: string | null
+          supplier_name?: string
+          unit_cost?: number | null
+          user_id?: string | null
+        }
+        Relationships: []
+      }
+      supplier_returns: {
+        Row: {
+          created_at: string
+          created_by: string | null
+          credit_amount: number | null
+          credit_date: string | null
+          credit_kind: string | null
+          credit_number: string
+          deducted_invoice: string
+          handed_at: string | null
+          handed_by: string | null
+          id: string
+          notes: string
+          number: string
+          org_id: string
+          proof_path: string
+          receiver_name: string
+          rma_number: string
+          settled_at: string | null
+          settled_by: string | null
+          status: string
+          supplier_id: string
+          updated_at: string
+        }
+        Insert: {
+          created_at?: string
+          created_by?: string | null
+          credit_amount?: number | null
+          credit_date?: string | null
+          credit_kind?: string | null
+          credit_number?: string
+          deducted_invoice?: string
+          handed_at?: string | null
+          handed_by?: string | null
+          id?: string
+          notes?: string
+          number: string
+          org_id?: string
+          proof_path?: string
+          receiver_name?: string
+          rma_number?: string
+          settled_at?: string | null
+          settled_by?: string | null
+          status?: string
+          supplier_id: string
+          updated_at?: string
+        }
+        Update: {
+          created_at?: string
+          created_by?: string | null
+          credit_amount?: number | null
+          credit_date?: string | null
+          credit_kind?: string | null
+          credit_number?: string
+          deducted_invoice?: string
+          handed_at?: string | null
+          handed_by?: string | null
+          id?: string
+          notes?: string
+          number?: string
+          org_id?: string
+          proof_path?: string
+          receiver_name?: string
+          rma_number?: string
+          settled_at?: string | null
+          settled_by?: string | null
+          status?: string
+          supplier_id?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      supplier_return_lines: {
+        Row: {
+          created_at: string
+          created_by: string | null
+          ean: string
+          from_stock: boolean
+          id: string
+          name: string
+          org_id: string
+          piece_id: string | null
+          purchase_doc: string
+          qty: number
+          qty_refused: number
+          qty_scanned: number
+          reason: string
+          reason_note: string
+          ref: string
+          refused_note: string
+          refused_outcome: string | null
+          return_id: string
+          scanned_at: string | null
+          scanned_by: string | null
+          supplier_ref: string
+          unit_cost: number | null
+        }
+        Insert: {
+          created_at?: string
+          created_by?: string | null
+          ean?: string
+          from_stock?: boolean
+          id?: string
+          name?: string
+          org_id?: string
+          piece_id?: string | null
+          purchase_doc?: string
+          qty: number
+          qty_refused?: number
+          qty_scanned?: number
+          reason: string
+          reason_note?: string
+          ref: string
+          refused_note?: string
+          refused_outcome?: string | null
+          return_id: string
+          scanned_at?: string | null
+          scanned_by?: string | null
+          supplier_ref?: string
+          unit_cost?: number | null
+        }
+        Update: {
+          created_at?: string
+          created_by?: string | null
+          ean?: string
+          from_stock?: boolean
+          id?: string
+          name?: string
+          org_id?: string
+          piece_id?: string | null
+          purchase_doc?: string
+          qty?: number
+          qty_refused?: number
+          qty_scanned?: number
+          reason?: string
+          reason_note?: string
+          ref?: string
+          refused_note?: string
+          refused_outcome?: string | null
+          return_id?: string
+          scanned_at?: string | null
+          scanned_by?: string | null
+          supplier_ref?: string
+          unit_cost?: number | null
         }
         Relationships: []
       }
@@ -879,6 +1122,53 @@ export type Database = {
         Returns: { supplier_id: string; n: number }[]
       }
       remove_intervention_part: { Args: { p_part: string }; Returns: undefined }
+      receive_stock: {
+        Args: { p_piece: string; p_qty: number; p_unit_cost?: number | null; p_doc_ref?: string; p_supplier?: string | null }
+        Returns: number
+      }
+      supplier_return_add: {
+        Args: {
+          p_supplier?: string | null
+          p_return?: string | null
+          p_piece?: string | null
+          p_qty?: number
+          p_reason?: string
+          p_reason_note?: string
+          p_unit_cost?: number | null
+          p_purchase_doc?: string | null
+          p_ref?: string | null
+          p_name?: string | null
+        }
+        Returns: Json
+      }
+      supplier_return_remove_line: { Args: { p_line: string }; Returns: undefined }
+      supplier_return_cancel: { Args: { p_return: string }; Returns: undefined }
+      supplier_return_scan: { Args: { p_return: string; p_code: string; p_qty?: number }; Returns: Json }
+      supplier_return_handover: {
+        Args: { p_return: string; p_receiver_name?: string; p_rma?: string; p_proof_path?: string }
+        Returns: undefined
+      }
+      supplier_return_update: {
+        Args: { p_return: string; p_notes?: string | null; p_rma?: string | null; p_receiver_name?: string | null; p_proof_path?: string | null }
+        Returns: undefined
+      }
+      supplier_return_refuse_line: {
+        Args: { p_line: string; p_qty: number; p_outcome: string; p_note?: string }
+        Returns: undefined
+      }
+      supplier_return_settle: {
+        Args: {
+          p_return: string
+          p_kind: string
+          p_amount: number | null
+          p_number?: string
+          p_date?: string
+          p_invoice?: string
+          p_payment?: Database['public']['Enums']['payment_method'] | null
+        }
+        Returns: undefined
+      }
+      supplier_return_reopen: { Args: { p_return: string }; Returns: undefined }
     }
     Enums: {
       barcode_format: 'CODE128' | 'CODE39'
@@ -886,7 +1176,7 @@ export type Database = {
       channel_key: 'leboncoin' | 'ebay' | 'ovoko' | 'autre' | 'allegro' | 'facebook' | 'lacentrale' | 'rakuten' | 'cdiscount' | 'paruvendu'
       intervention_status: 'todo' | 'in_progress' | 'done'
       invoice_status: 'brouillon' | 'envoye' | 'paye' | 'annule'
-      invoice_type: 'devis' | 'facture'
+      invoice_type: 'devis' | 'facture' | 'avoir'
       order_payment_status: 'pending' | 'paid' | 'refunded'
       order_shipping_status: 'to_ship' | 'shipped' | 'delivered' | 'cancelled'
       movement_type:
@@ -897,6 +1187,8 @@ export type Database = {
         | 'vente-marketplace'
         | 'ajustement'
         | 'archivage'
+        | 'retour-fournisseur'
+        | 'retour-fournisseur-annule'
       payment_method: 'especes' | 'carte' | 'virement' | 'cheque'
       piece_state: 'Neuf' | 'Bon état' | 'Très bon état' | 'État moyen' | 'Pour pièces'
       publication_status: 'draft' | 'published' | 'sold' | 'error' | 'delisted'

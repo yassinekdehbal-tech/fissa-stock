@@ -11,6 +11,8 @@ import { useSubcategoriesStore } from './stores/subcategories'
 import { usePublicationsStore } from './stores/publications'
 import { useSuppliersStore } from './stores/suppliers'
 import { useLeadsStore } from './stores/leads'
+import { useSupplierReturnsStore } from './stores/supplierReturns'
+import { useCashStore } from './stores/cash'
 import { useNative } from './composables/useNative'
 import AppSidebar from './components/ui/AppSidebar.vue'
 import AppTopbar from './components/ui/AppTopbar.vue'
@@ -31,6 +33,8 @@ const subcategories = useSubcategoriesStore()
 const publications = usePublicationsStore()
 const suppliers = useSuppliersStore()
 const leads = useLeadsStore()
+const supplierReturns = useSupplierReturnsStore()
+const cash = useCashStore()
 const { initNative } = useNative()
 
 const isPublic = computed(() => route.meta.public === true)
@@ -57,6 +61,8 @@ function startInternal() {
   publications.listen()
   suppliers.listen()
   leads.listen()
+  supplierReturns.listen()
+  cash.listen()
 }
 
 onMounted(async () => {

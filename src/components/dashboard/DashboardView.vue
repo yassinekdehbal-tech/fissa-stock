@@ -11,6 +11,7 @@ import { formatPrice } from '@/utils/format'
 import { useCategoriesStore } from '@/stores/categories'
 import { usePublicationsStore } from '@/stores/publications'
 import { useLeadsStore } from '@/stores/leads'
+import { useSupplierReturnsStore } from '@/stores/supplierReturns'
 import { LEAD_KIND_LABELS } from '@/types'
 
 const router = useRouter()
@@ -21,6 +22,8 @@ const auth = useAuthStore()
 const cart = useCartStore()
 const pub = usePublicationsStore()
 const leads = useLeadsStore()
+const supplierReturns = useSupplierReturnsStore()
+const canSeeReturns = computed(() => auth.isAdmin || auth.hasPerm('magasinier') || auth.hasPerm('responsable'))
 
 const firstName = computed(() => (auth.currentUser?.name || '').split(' ')[0] || '')
 const today = new Date().toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })
@@ -151,6 +154,21 @@ const canSell = computed(() => auth.isAdmin || auth.hasPerm('vendeur'))
       <span class="flex-1 min-w-0">
         <span class="block text-[14px] font-bold text-gray-900">{{ pub.ordersToShip.length }} commande{{ pub.ordersToShip.length > 1 ? 's' : '' }} en ligne à expédier</span>
         <span class="block text-[11px] text-gray-600 truncate">{{ pub.ordersToShip.slice(0, 3).map(o => o.ref + ' · ' + (pub.channelById(o.channelId)?.label || '')).join('  ·  ') }}</span>
+      </span>
+      <AppIcon name="chevron-right" class="w-4 h-4 text-gray-400" />
+    </router-link>
+
+    <!-- Retours fournisseur : pièces à emporter et avoirs à recevoir -->
+    <router-link v-if="canSeeReturns && (supplierReturns.preparing.length || supplierReturns.awaitingCredit.length)" to="/retours-fournisseur" class="card p-4 flex items-center gap-3 border-blue-200 bg-blue-50/50 hover:bg-blue-50">
+      <span class="w-10 h-10 rounded-lg bg-blue-100 text-blue-600 flex items-center justify-center"><AppIcon name="undo" class="w-5 h-5" /></span>
+      <span class="flex-1 min-w-0">
+        <span class="block text-[14px] font-bold text-gray-900">
+          <template v-if="supplierReturns.awaitingCredit.length">{{ formatPrice(supplierReturns.pendingAmount) }} d'avoirs fournisseur en attente</template>
+          <template v-else>Retours fournisseur à remettre</template>
+        </span>
+        <span class="block text-[11px] text-gray-600 truncate">
+          {{ supplierReturns.awaitingCredit.length }} bon{{ supplierReturns.awaitingCredit.length > 1 ? 's' : '' }} remis sans avoir · {{ supplierReturns.preparing.length }} en attente du livreur
+        </span>
       </span>
       <AppIcon name="chevron-right" class="w-4 h-4 text-gray-400" />
     </router-link>

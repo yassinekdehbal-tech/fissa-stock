@@ -4,6 +4,7 @@ import { useCartStore } from '@/stores/cart'
 import { useAuthStore } from '@/stores/auth'
 import { useToast } from '@/composables/useToast'
 import { formatPrice } from '@/utils/format'
+import { supabase } from '@/lib/supabase'
 import AppIcon from '@/components/ui/AppIcon.vue'
 
 const cart = useCartStore()
@@ -33,13 +34,14 @@ function setQty(index: number, qty: number) {
 }
 
 // Confirmation de sortie
-interface Done { date: string; qty: number; lines: { ref: string; name: string; qty: number }[]; user: string; client: string; total: number }
+interface Done { ticket: string; date: string; qty: number; lines: { ref: string; name: string; qty: number }[]; user: string; client: string; total: number }
 const done = ref<Done | null>(null)
 
 async function validate() {
   if (!cart.items.length) return
   processing.value = true
   const snapshot: Done = {
+    ticket: '',
     date: new Date().toLocaleString('fr-FR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }),
     qty: totalQty.value,
     lines: cart.items.map(i => ({ ref: i.piece.ref, name: i.piece.name, qty: i.qty })),
@@ -48,8 +50,11 @@ async function validate() {
     total: cart.total,
   }
   try {
-    await cart.checkout(payment.value, client.value.trim())
+    const saleId = await cart.checkout(payment.value, client.value.trim())
     done.value = snapshot
+    // Numéro de ticket attribué par la base : à noter ou donner au client (retour, réclamation)
+    const { data: saleRow } = await supabase.from('sales').select('number').eq('id', saleId).maybeSingle()
+    if (done.value && saleRow?.number) done.value.ticket = saleRow.number
     client.value = ''
     toast('Sortie enregistrée — stock mis à jour')
   } catch (e) {
@@ -73,12 +78,14 @@ async function validate() {
       <div class="card p-4">
         <div class="card-title mb-2">Détail de la sortie</div>
         <dl class="grid grid-cols-[120px_1fr] gap-y-1.5 text-[13px]">
+          <dt class="text-gray-500">Ticket</dt><dd class="text-gray-900 font-mono font-semibold">{{ done.ticket || '…' }}</dd>
           <dt class="text-gray-500">Date</dt><dd class="text-gray-900">{{ done.date }}</dd>
           <dt class="text-gray-500">Pièces</dt><dd class="text-gray-900">{{ done.qty }}</dd>
           <dt class="text-gray-500">Montant</dt><dd class="text-gray-900 font-semibold">{{ formatPrice(done.total) }}</dd>
           <dt class="text-gray-500">Utilisateur</dt><dd class="text-gray-900">{{ done.user || '—' }}</dd>
           <dt class="text-gray-500">Réf. commande</dt><dd class="text-gray-900">{{ done.client || '—' }}</dd>
         </dl>
+        <p class="text-[11px] text-gray-500 mt-2 leading-snug">Le numéro de ticket identifie cette vente : il sera demandé en cas de retour du client.</p>
         <div class="divide-y divide-gray-100 mt-3 border-t border-gray-100">
           <div v-for="l in done.lines" :key="l.ref" class="flex items-center gap-2 py-2 text-[13px]"><span class="badge-ref">{{ l.ref }}</span><span class="flex-1 truncate text-gray-800">{{ l.name }}</span><span class="font-semibold text-gray-900">× {{ l.qty }}</span></div>
         </div>

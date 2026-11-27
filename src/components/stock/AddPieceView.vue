@@ -19,6 +19,7 @@ import SupplierPicker from '@/components/stock/SupplierPicker.vue'
 import PiecePublishPanel from '@/components/multidiffusion/PiecePublishPanel.vue'
 import BaseModal from '@/components/ui/BaseModal.vue'
 import { usePublicationsStore } from '@/stores/publications'
+import { useReceiptsStore, parseCost } from '@/stores/receipts'
 import AppIcon from '@/components/ui/AppIcon.vue'
 
 const router = useRouter()
@@ -27,6 +28,7 @@ const history = useHistoryStore()
 const auth = useAuthStore()
 const cats = useCategoriesStore()
 const pub = usePublicationsStore()
+const receipts = useReceiptsStore()
 const { toast } = useToast()
 
 const STEPS = [
@@ -64,6 +66,8 @@ function blankForm(condition: PieceCondition) {
     source: (condition === 'neuve' ? 'grossiste-neuf' : 'demontage') as PieceSource,
     qty: 1, price: 0, threshold: 0, zone: '', etat: (condition === 'neuve' ? 'Neuf' : 'Bon état') as PieceState,
     compat: '', photos: [] as string[], notes: '', fmt: 'CODE128' as 'CODE128' | 'CODE39', publishable: false,
+    // Achat (pièce venant d'un fournisseur) : enregistré à part de la fiche, jamais public
+    costPrice: '' as number | '', purchaseDoc: '',
   }
 }
 const form = ref(blankForm(lastCondition))
@@ -193,17 +197,24 @@ async function submit() {
 
   saving.value = true
   let saved: Piece
+  let receiptFailed = false
   try {
     // La base attribue la référence quand elle est vide (trigger pieces_assign_ref)
     saved = await stock.addPiece(piece as any)
     await history.addEntry({ type: 'ajout', ref: saved.ref, name, qty: form.value.qty, user: auth.currentUser?.name || '', ts: Date.now(), date: new Date().toLocaleString('fr-FR') })
+    // Réception : prix d'achat et n° de BL de ce premier approvisionnement
+    if (originField.value === 'supplier' && saved.qty > 0) {
+      try { await receipts.recordInitial(saved, parseCost(form.value.costPrice), sanitize(form.value.purchaseDoc.trim())) }
+      catch { receiptFailed = true }
+    }
   } catch (e) {
     toast('Erreur : ' + (e instanceof Error ? e.message : String(e)), true)
     saving.value = false
     return
   }
   saving.value = false
-  toast('✓ ' + formatRef(saved.ref) + ' enregistré !')
+  if (receiptFailed) toast(formatRef(saved.ref) + " enregistré, mais l'achat (prix, BL) n'a pas pu être noté", true)
+  else toast('✓ ' + formatRef(saved.ref) + ' enregistré !')
   // Marquage de la pièce créée : étiquette à imprimer et coller,
   // ou référence à recopier au marqueur.
   labelPiece.value = saved
@@ -404,6 +415,15 @@ function printFromHandwritten() {
       <div v-else-if="originField === 'supplier'" class="flex flex-col gap-1">
         <label class="label">Vendeur du lot</label>
         <input v-model="form.supplier" placeholder="Nom du vendeur, de la casse…" class="input">
+      </div>
+      <!-- Achat : prix et n° de BL, utiles au retour fournisseur -->
+      <div v-if="originField === 'supplier'" class="rounded-xl border border-gray-200 bg-gray-50 p-3 space-y-3">
+        <div class="text-[12px] font-semibold text-gray-700">Achat <span class="font-normal text-gray-500">(facultatif, utile en cas de retour au fournisseur)</span></div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div class="flex flex-col gap-1"><label class="label">Prix d'achat unitaire HT (€)</label><input v-model="form.costPrice" type="number" step="0.01" min="0" inputmode="decimal" placeholder="0.00" class="input"></div>
+          <div class="flex flex-col gap-1"><label class="label">N° de BL ou de facture</label><input v-model="form.purchaseDoc" placeholder="BL-123456" class="input font-mono"></div>
+        </div>
+        <p class="text-[11px] text-gray-500 leading-snug">Ces informations restent internes : elles n'apparaissent ni sur la boutique ni sur les annonces.</p>
       </div>
       <div class="flex gap-2 pt-1">
         <button type="button" class="btn btn-secondary flex-1 py-3" @click="prev"><AppIcon name="arrow-left" class="w-4 h-4" /> Retour</button>
