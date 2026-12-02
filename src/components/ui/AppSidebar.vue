@@ -6,6 +6,7 @@ import { useCartStore } from '@/stores/cart'
 import { useModeStore } from '@/stores/mode'
 import { usePublicationsStore } from '@/stores/publications'
 import { useLeadsStore } from '@/stores/leads'
+import { useSupplierReturnsStore } from '@/stores/supplierReturns'
 import AppIcon from '@/components/ui/AppIcon.vue'
 import AppLogo from '@/components/ui/AppLogo.vue'
 
@@ -18,6 +19,7 @@ const cart = useCartStore()
 const modeStore = useModeStore()
 const pub = usePublicationsStore()
 const leads = useLeadsStore()
+const supplierReturns = useSupplierReturnsStore()
 
 interface NavItem {
   to: string
@@ -43,6 +45,7 @@ const navItems = computed<NavItem[]>(() => [
   { to: '/caisse', label: 'Caisse', icon: 'cash', show: auth.isAdmin, mode: 'both' },
   { to: '/multidiffusion', label: 'Multidiffusion', icon: 'broadcast', show: auth.isAdmin || auth.hasPerm('vendeur'), mode: 'piece' },
   { to: '/commandes', label: 'Commandes en ligne', icon: 'truck', show: auth.isAdmin || auth.hasPerm('vendeur'), mode: 'piece' },
+  { to: '/retours-fournisseur', label: 'Retours fournisseur', icon: 'undo', show: auth.isAdmin || auth.hasPerm('magasinier') || auth.hasPerm('responsable') || auth.hasPerm('livreur'), mode: 'piece' },
   { to: '/demandes', label: 'Demandes', icon: 'inbox', show: true, mode: 'both' },
   { to: '/users', label: 'Utilisateurs', icon: 'users', show: auth.isAdmin, mode: 'both' },
   { to: '/categories', label: 'Catégories', icon: 'tag', show: auth.isAdmin, mode: 'piece' },
@@ -106,6 +109,11 @@ function isActive(to: string) {
           class="text-[10px] font-bold rounded-full px-1.5 py-0.5"
           :class="isActive(item.to) ? 'bg-gray-900/15 text-gray-900' : 'bg-brand text-gray-900'"
         >{{ leads.newCount }}</span>
+        <span
+          v-else-if="item.to === '/retours-fournisseur' && supplierReturns.preparing.length > 0"
+          class="text-[10px] font-bold rounded-full px-1.5 py-0.5"
+          :class="isActive(item.to) ? 'bg-gray-900/15 text-gray-900' : 'bg-orange-500 text-white'"
+        >{{ supplierReturns.preparing.length }}</span>
       </router-link>
     </nav>
 

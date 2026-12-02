@@ -20,6 +20,7 @@ export const useHistoryStore = defineStore('history', () => {
 
   function mvType(t: string): HistoryEntry['type'] {
     if (t === 'ajout') return 'ajout'
+    if (t === 'retour-fournisseur' || t === 'retour-fournisseur-annule') return 'retour'
     if (t === 'sortie-chantier' || t === 'vente-marketplace') return 'vente'
     return 'modif'
   }
@@ -27,7 +28,7 @@ export const useHistoryStore = defineStore('history', () => {
   async function fetchAll() {
     const [{ data: moves }, { data: items }, { data: profs }] = await Promise.all([
       supabase.from('stock_movements').select('*'),
-      supabase.from('sale_items').select('*, sales(created_at, payment, client, user_id)'),
+      supabase.from('sale_items').select('*, sales(created_at, payment, client, user_id, number)'),
       supabase.from('profiles').select('id, name'),
     ])
     const nameById: Record<string, string> = {}
@@ -45,9 +46,11 @@ export const useHistoryStore = defineStore('history', () => {
         _id: m.id as string,
         type: mvType(m.type as string),
         ref: (m.ref as string) ?? '',
-        name: (m.name as string) ?? '',
+        name: ((m.name as string) ?? '') + (m.type === 'retour-fournisseur-annule' ? ' (réintégrée en stock)' : ''),
         qty: Math.abs((m.qty_delta as number) ?? 0),
         prixVente: (m.prix as number) ?? undefined,
+        // Bon de retour (BR-…) ou n° de BL d'une réception
+        ticket: (m.note as string) || undefined,
         user: nameById[m.user_id as string] ?? '',
         ts,
         date: new Date(ts).toLocaleString('fr-FR'),
@@ -67,6 +70,7 @@ export const useHistoryStore = defineStore('history', () => {
         prixVente: (it.prix_unitaire as number) ?? 0,
         payment: (s.payment as string) ?? undefined,
         client: (s.client as string) ?? undefined,
+        ticket: (s.number as string) || undefined,
         user: nameById[s.user_id as string] ?? '',
         ts,
         date: new Date(ts).toLocaleString('fr-FR'),

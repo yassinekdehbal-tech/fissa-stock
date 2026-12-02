@@ -4,8 +4,8 @@
 >
 > **À tenir à jour** : à chaque ajout de page, fonction ou entité, mettre à jour la section correspondante et le §7 Journal.
 
-- **Dernière mise à jour** : 22/07/2026
-- **Version** : 1.2
+- **Dernière mise à jour** : 26/11/2026
+- **Version** : 1.3
 - **Repo** : `github.com/yassinekdehbal-tech/fissa-stock`
 
 ---
@@ -53,6 +53,8 @@ Source : `src/router.ts`. Toutes les routes hors `/login` exigent une authentifi
 | `/piece/:id` | piece | `stock/PieceView.vue` | Fiche produit (sortie de stock, modification, étiquette) | 3 |
 | `/profil` | profil | `profile/ProfileView.vue` | Profil : nom, mot de passe, notifications, espace de travail | 5 |
 | `/confidentialite` | confidentialite | `public/PrivacyView.vue` | Politique de confidentialité (public) | 1 |
+| `/retours-fournisseur` | retours-fournisseur | `returns/SupplierReturnsView.vue` | Bons de retour fournisseur : à remettre, avoirs en attente par fournisseur, export Excel mensuel | 3/5 |
+| `/retours-fournisseur/:id` | retour-fournisseur | `returns/SupplierReturnView.vue` | Fiche d'un bon : pièces, validation par scan du livreur, remise, refus, solde de l'avoir, impression | 3/5 |
 
 ### Pages cibles à ajouter
 
@@ -291,6 +293,7 @@ Client (vitrine/boutique FISSA, SEO)  ──►  fiche pièce  ──►  contac
 | 22/07/2026 | 1.1 | Décisions actées : logique pièce↔chantier (décompte à l'ajout via `addPart`, retour au stock via `removePart` en cas de désistement) ; ajout des mouvements `sortie-chantier` / `retour-chantier`. MAJ §4.2, §5.3, §3.4 |
 | 22/07/2026 | 1.2 | Multidiffusion : entités `SalesChannel` + `Publication` (§3.6), flux multidiffusion & anti-survente (§5.4), vente directe secondaire (§5.5), fonctions couche canaux (§4.6), page `/multidiffusion` |
 | 20/10/2026 | 1.x | Catégories paramétrables (table `categories`, écran `/categories`), `pieces.cat` texte rattaché, génération des références (`ref_counters`, `format_piece_ref`, `next_piece_ref_for`, `peek_piece_ref`, trigger `pieces_assign_ref`). MAJ §3.1, §4.1, §5.1 |
+| 26/11/2026 | 1.3 | Socle des retours et retours fournisseur : tables `stock_receipts`, `doc_counters`, `cash_entries`, `supplier_returns`, `supplier_return_lines` ; colonnes `sales.number`, `profiles.perm_responsable`, `profiles.perm_livreur` ; mouvements `retour-fournisseur` / `retour-fournisseur-annule` ; RPC `receive_stock` et `supplier_return_*` ; stores `supplierReturns`, `receipts`, `cash` ; routes `/retours-fournisseur`. Détail dans `RETOURS.md` |
 
 ---
 

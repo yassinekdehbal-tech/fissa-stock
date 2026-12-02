@@ -21,7 +21,8 @@ const filteredEntries = computed(() => {
       (e.ref || '').toLowerCase().includes(q) ||
       (e.name || '').toLowerCase().includes(q) ||
       (e.user || '').toLowerCase().includes(q) ||
-      (e.client || '').toLowerCase().includes(q)
+      (e.client || '').toLowerCase().includes(q) ||
+      (e.ticket || '').toLowerCase().includes(q)
     )
   }
   return list.slice(0, 200)
@@ -31,6 +32,7 @@ const typeStyles: Record<string, { bg: string; text: string; label: string }> = 
   vente: { bg: 'bg-green-50', text: 'text-green-700', label: 'Vente' },
   ajout: { bg: 'bg-blue-50', text: 'text-blue-700', label: 'Ajout' },
   modif: { bg: 'bg-amber-50', text: 'text-amber-700', label: 'Modification' },
+  retour: { bg: 'bg-orange-50', text: 'text-orange-700', label: 'Retour fournisseur' },
   suppression: { bg: 'bg-red-50', text: 'text-red-700', label: 'Supprimé' },
   connexion: { bg: 'bg-violet-50', text: 'text-violet-700', label: 'Connexion' }
 }
@@ -49,6 +51,7 @@ const typeStyles: Record<string, { bg: string; text: string; label: string }> = 
         <option value="vente">Ventes</option>
         <option value="ajout">Ajouts</option>
         <option value="modif">Modifications</option>
+        <option value="retour">Retours fournisseur</option>
         <option value="connexion">Connexions</option>
       </select>
       <input
@@ -73,6 +76,7 @@ const typeStyles: Record<string, { bg: string; text: string; label: string }> = 
         <span v-if="h.remise" class="text-orange-600 text-[10px]"> (-{{ h.remise }}%)</span>
         <span v-if="h.payment" class="text-gray-500 text-[10px]"> ({{ h.payment }})</span>
         <span v-if="h.client" class="text-blue-600 text-[10px]"> · {{ h.client }}</span>
+        <span v-if="h.ticket" class="text-gray-500 text-[10px] font-mono"> · {{ h.ticket }}</span>
       </span>
       <span
         v-if="typeStyles[h.type]"

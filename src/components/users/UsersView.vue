@@ -10,17 +10,18 @@ const { toast } = useToast()
 
 // Create user
 const createOpen = ref(false)
-const newUser = ref({ id: '', name: '', pwd: '', magasinier: false, vendeur: false, historique: false })
+const blankUser = () => ({ id: '', name: '', pwd: '', magasinier: false, vendeur: false, historique: false, responsable: false, livreur: false })
+const newUser = ref(blankUser())
 
 async function handleCreate() {
-  const { id, name, pwd, magasinier, vendeur, historique } = newUser.value
+  const { id, name, pwd, magasinier, vendeur, historique, responsable, livreur } = newUser.value
   if (!id || !name || !pwd) { toast('Remplissez tous les champs', true); return }
   if (pwd.length < 6) { toast('Mot de passe trop court (6 min.)', true); return }
-  const perms: UserPermissions = { magasinier, vendeur, historique }
+  const perms: UserPermissions = { magasinier, vendeur, historique, responsable, livreur }
   const err = await users.createUser(id, name, pwd, perms)
   if (err) { toast(err, true); return }
   createOpen.value = false
-  newUser.value = { id: '', name: '', pwd: '', magasinier: false, vendeur: false, historique: false }
+  newUser.value = blankUser()
   toast('✓ Compte créé pour ' + name)
 }
 
@@ -78,6 +79,8 @@ async function handleDelete(u: any) {
         <span v-if="u.perms?.magasinier" class="text-[10px] px-2 py-0.5 rounded font-semibold bg-blue-50 text-blue-600 border border-blue-200">Magasinier</span>
         <span v-if="u.perms?.vendeur" class="text-[10px] px-2 py-0.5 rounded font-semibold bg-green-50 text-green-600 border border-green-200">Vendeur</span>
         <span v-if="u.perms?.historique" class="text-[10px] px-2 py-0.5 rounded font-semibold bg-amber-50 text-amber-600 border border-amber-200">Historique</span>
+        <span v-if="u.perms?.responsable" class="text-[10px] px-2 py-0.5 rounded font-semibold bg-violet-50 text-violet-600 border border-violet-200">Responsable</span>
+        <span v-if="u.perms?.livreur" class="text-[10px] px-2 py-0.5 rounded font-semibold bg-orange-50 text-orange-600 border border-orange-200">Livreur</span>
       </div>
     </div>
 
@@ -97,6 +100,8 @@ async function handleDelete(u: any) {
         <label class="flex items-center gap-2 p-2.5 bg-gray-50 border border-gray-200 rounded-lg border border-gray-200 cursor-pointer"><input type="checkbox" v-model="newUser.magasinier" class="accent-amber-500"><div><strong class="text-xs">Magasinier</strong><div class="text-[11px] text-gray-500">Ajouter et modifier des pièces</div></div></label>
         <label class="flex items-center gap-2 p-2.5 bg-gray-50 border border-gray-200 rounded-lg border border-gray-200 cursor-pointer"><input type="checkbox" v-model="newUser.vendeur" class="accent-amber-500"><div><strong class="text-xs">Vendeur</strong><div class="text-[11px] text-gray-500">Scanner et enregistrer des ventes</div></div></label>
         <label class="flex items-center gap-2 p-2.5 bg-gray-50 border border-gray-200 rounded-lg border border-gray-200 cursor-pointer"><input type="checkbox" v-model="newUser.historique" class="accent-amber-500"><div><strong class="text-xs">Historique</strong><div class="text-[11px] text-gray-500">Consulter son historique</div></div></label>
+        <label class="flex items-center gap-2 p-2.5 bg-gray-50 border border-gray-200 rounded-lg border border-gray-200 cursor-pointer"><input type="checkbox" v-model="newUser.responsable" class="accent-amber-500"><div><strong class="text-xs">Responsable</strong><div class="text-[11px] text-gray-500">Dérogations et pointage des avoirs fournisseur</div></div></label>
+        <label class="flex items-center gap-2 p-2.5 bg-gray-50 border border-gray-200 rounded-lg border border-gray-200 cursor-pointer"><input type="checkbox" v-model="newUser.livreur" class="accent-amber-500"><div><strong class="text-xs">Livreur</strong><div class="text-[11px] text-gray-500">Valider par scan la remise des retours au fournisseur</div></div></label>
       </div>
       <div class="flex gap-2 mt-4">
         <button @click="handleCreate" class="btn btn-primary">Créer</button>
@@ -113,6 +118,8 @@ async function handleDelete(u: any) {
         <label class="flex items-center gap-2 p-2.5 bg-gray-50 border border-gray-200 rounded-lg border border-gray-200 cursor-pointer"><input type="checkbox" v-model="editPerms.magasinier" class="accent-amber-500"><div><strong class="text-xs">Magasinier</strong></div></label>
         <label class="flex items-center gap-2 p-2.5 bg-gray-50 border border-gray-200 rounded-lg border border-gray-200 cursor-pointer"><input type="checkbox" v-model="editPerms.vendeur" class="accent-amber-500"><div><strong class="text-xs">Vendeur</strong></div></label>
         <label class="flex items-center gap-2 p-2.5 bg-gray-50 border border-gray-200 rounded-lg border border-gray-200 cursor-pointer"><input type="checkbox" v-model="editPerms.historique" class="accent-amber-500"><div><strong class="text-xs">Historique</strong></div></label>
+        <label class="flex items-center gap-2 p-2.5 bg-gray-50 border border-gray-200 rounded-lg border border-gray-200 cursor-pointer"><input type="checkbox" v-model="editPerms.responsable" class="accent-amber-500"><div><strong class="text-xs">Responsable</strong></div></label>
+        <label class="flex items-center gap-2 p-2.5 bg-gray-50 border border-gray-200 rounded-lg border border-gray-200 cursor-pointer"><input type="checkbox" v-model="editPerms.livreur" class="accent-amber-500"><div><strong class="text-xs">Livreur</strong></div></label>
       </div>
       <div class="flex gap-2 mt-4">
         <button @click="handleSaveEdit" class="btn btn-primary">Enregistrer</button>

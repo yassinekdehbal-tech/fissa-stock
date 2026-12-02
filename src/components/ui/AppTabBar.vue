@@ -13,6 +13,11 @@ const cart = useCartStore()
 
 const canScan = computed(() => auth.isAdmin || auth.hasPerm('vendeur'))
 const canStock = computed(() => auth.isAdmin || auth.hasPerm('magasinier'))
+/**
+ * Bouton central : le scanner de vente pour un vendeur ; pour un livreur
+ * (qui scanne les pièces à remettre au fournisseur), ses bons de retour.
+ */
+const scanTarget = computed(() => (canScan.value ? '/scanner' : auth.hasPerm('livreur') ? '/retours-fournisseur' : '/stock'))
 
 function active(path: string) {
   return path === '/' ? route.path === '/' : route.path.startsWith(path)
@@ -30,9 +35,9 @@ function active(path: string) {
       </router-link>
       <div class="flex justify-center">
         <router-link
-          :to="canScan ? '/scanner' : '/stock'"
+          :to="scanTarget"
           class="w-14 h-14 -mt-7 rounded-full bg-brand text-gray-900 flex items-center justify-center shadow-lg ring-4 ring-page"
-          :class="active('/scanner') ? 'brightness-95' : ''"
+          :class="active(scanTarget) ? 'brightness-95' : ''"
           aria-label="Scanner"
         >
           <AppIcon name="scan" class="w-6 h-6" :stroke-width="2.4" />

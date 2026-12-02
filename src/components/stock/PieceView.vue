@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed } from 'vue'
+import { ref, computed, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useStockStore } from '@/stores/stock'
 import { useAuthStore } from '@/stores/auth'
@@ -12,8 +12,12 @@ import HandwrittenRefModal from '@/components/stock/HandwrittenRefModal.vue'
 import PieceEditModal from '@/components/stock/PieceEditModal.vue'
 import PiecePublishPanel from '@/components/multidiffusion/PiecePublishPanel.vue'
 import { useCategoriesStore } from '@/stores/categories'
+import { useReceiptsStore, parseCost } from '@/stores/receipts'
+import { useSupplierReturnsStore } from '@/stores/supplierReturns'
+import ReturnToSupplierModal from '@/components/returns/ReturnToSupplierModal.vue'
 import { formatPrice } from '@/utils/format'
 import { SOURCE_LABELS } from '@/types'
+import type { StockReceipt } from '@/types'
 
 /** Fiche produit : photo, identifiants, stock, prix, actions (sortir / modifier / étiquette). */
 const route = useRoute()
@@ -22,12 +26,17 @@ const stock = useStockStore()
 const cats = useCategoriesStore()
 const auth = useAuthStore()
 const cart = useCartStore()
+const receipts = useReceiptsStore()
+const supplierReturns = useSupplierReturnsStore()
 const { toast } = useToast()
 
 const piece = computed(() => stock.pieces.find(p => p._id === route.params.id))
 const canEdit = computed(() => auth.isAdmin || auth.hasPerm('magasinier'))
 const canSell = computed(() => auth.hasPerm('vendeur'))
 const canPublish = computed(() => auth.isAdmin || auth.hasPerm('vendeur'))
+/** Prix d'achat et réceptions : réservés à ceux qui gèrent le stock et les comptes. */
+const canSeePurchases = computed(() => auth.isAdmin || auth.hasPerm('magasinier') || auth.hasPerm('responsable'))
+const canReturn = canSeePurchases
 
 const SOURCES = SOURCE_LABELS as Record<string, string>
 /** Photo affichée en grand (galerie : la principale par défaut). */
@@ -54,6 +63,49 @@ function confirmOut() {
   toast(`✓ ${piece.value.ref} ajouté au panier`)
   void router.push('/panier')
 }
+
+// --- Achats : réceptions de la pièce, réapprovisionnement ---------------------
+const purchases = ref<StockReceipt[]>([])
+async function loadPurchases() {
+  const pid = piece.value?._id
+  if (!pid || !canSeePurchases.value) { purchases.value = []; return }
+  try { purchases.value = await receipts.listFor(pid) } catch { purchases.value = [] }
+}
+watch(() => [piece.value?._id, canSeePurchases.value], () => { void loadPurchases() }, { immediate: true })
+
+const receiveOpen = ref(false)
+const receiveQty = ref(1)
+const receiveCost = ref<number | ''>('')
+const receiveDoc = ref('')
+const receiving = ref(false)
+function openReceive() {
+  receiveQty.value = 1
+  // Dernier prix d'achat connu proposé, le n° de BL est propre à chaque livraison
+  receiveCost.value = purchases.value[0]?.unitCost ?? ''
+  receiveDoc.value = ''
+  receiveOpen.value = true
+}
+async function confirmReceive() {
+  if (!piece.value?._id) return
+  if (!(receiveQty.value >= 1)) { toast('Quantité invalide', true); return }
+  receiving.value = true
+  try {
+    const total = await receipts.receive(piece.value._id, receiveQty.value, parseCost(receiveCost.value), receiveDoc.value)
+    receiveOpen.value = false
+    toast(`✓ ${receiveQty.value} reçue${receiveQty.value > 1 ? 's' : ''} : ${total} en stock`)
+    await loadPurchases()
+  } catch (e) {
+    toast('Erreur : ' + (e instanceof Error ? e.message : String(e)), true)
+  } finally {
+    receiving.value = false
+  }
+}
+
+// --- Retour fournisseur --------------------------------------------------------
+const returnOpen = ref(false)
+/** Quantité déjà partie ou en partance chez le fournisseur, et le bon concerné. */
+const pendingReturnQty = computed(() => (piece.value?._id ? supplierReturns.pendingQtyFor(piece.value._id) : 0))
+const pendingReturn = computed(() => supplierReturns.returns.find((r) => (r.status === 'preparation' || r.status === 'remis') && r.lines.some((l) => l.pieceId === piece.value?._id)))
 
 function etatClass(etat: string) {
   if (etat === 'Très bon état' || etat === 'Neuf') return 'badge-green'
@@ -107,6 +159,7 @@ function etatClass(etat: string) {
           <span class="badge" :class="piece.qty === 0 ? 'badge-red' : piece.qty <= (piece.threshold ?? 0) ? 'badge-orange' : 'badge-green'">{{ piece.qty === 0 ? 'Rupture' : `En stock : ${piece.qty}` }}</span>
           <span v-if="piece.archived" class="badge badge-gray">Archivée</span>
           <span v-if="piece.publishable" class="badge badge-blue">Boutique</span>
+          <router-link v-if="pendingReturnQty && pendingReturn" :to="`/retours-fournisseur/${pendingReturn.id}`" class="badge badge-orange hover:underline"><AppIcon name="undo" class="w-3 h-3" /> {{ pendingReturnQty }} en retour fournisseur</router-link>
         </div>
         <div class="text-2xl font-bold text-gray-900 mt-3">{{ formatPrice(piece.price || 0) }}</div>
 
@@ -127,6 +180,26 @@ function etatClass(etat: string) {
           <dt class="text-gray-500">Ajoutée le</dt><dd class="text-gray-900">{{ piece.added ? new Date(piece.added).toLocaleDateString('fr-FR') : '—' }}</dd>
         </dl>
         <div v-if="piece.notes" class="mt-3 text-[13px] text-gray-700 bg-gray-50 border border-gray-200 rounded-lg p-3">{{ piece.notes }}</div>
+      </div>
+
+      <!-- Achats et retour fournisseur -->
+      <div v-if="canSeePurchases" class="card p-4">
+        <div class="card-title justify-between">
+          <span class="inline-flex items-center gap-2"><AppIcon name="truck" class="w-4 h-4 text-gray-400" /> Achats</span>
+          <span class="text-[11px] font-normal text-gray-500">Jamais affiché en boutique</span>
+        </div>
+        <div v-if="!purchases.length" class="text-[13px] text-gray-500">Aucune réception enregistrée : le prix d'achat et le n° de BL sont inconnus.</div>
+        <div v-else class="divide-y divide-gray-100">
+          <div v-for="r in purchases.slice(0, 4)" :key="r.id" class="flex items-center gap-3 py-2 text-[13px]">
+            <span class="text-gray-500 w-[76px] shrink-0">{{ new Date(r.receivedAt).toLocaleDateString('fr-FR') }}</span>
+            <span class="flex-1 min-w-0 truncate"><span class="text-gray-900">× {{ r.qty }}</span><template v-if="r.supplierName"> · {{ r.supplierName }}</template><template v-if="r.docRef"> · <span class="font-mono">{{ r.docRef }}</span></template></span>
+            <span class="font-semibold text-gray-900 shrink-0">{{ r.unitCost === null ? '—' : formatPrice(r.unitCost) + ' HT' }}</span>
+          </div>
+        </div>
+        <div v-if="!piece.archived" class="flex flex-wrap gap-2 mt-3">
+          <button v-if="canEdit" class="btn btn-secondary btn-sm" @click="openReceive"><AppIcon name="plus" class="w-4 h-4" /> Réceptionner</button>
+          <button v-if="canReturn" class="btn btn-secondary btn-sm" :disabled="piece.qty < 1" @click="returnOpen = true"><AppIcon name="undo" class="w-4 h-4" /> Retour au fournisseur</button>
+        </div>
       </div>
 
       <!-- Mise en ligne (marketplaces + boutique) -->
@@ -154,6 +227,28 @@ function etatClass(etat: string) {
       <PieceEditModal :piece="piece" :open="editOpen" @close="editOpen = false" />
       <BarcodeLabelModal :piece="piece" :open="labelOpen" @close="labelOpen = false" />
       <HandwrittenRefModal :piece="piece" :open="handwrittenOpen" @close="handwrittenOpen = false" @print="handwrittenOpen = false; labelOpen = true" />
+
+      <ReturnToSupplierModal :open="returnOpen" :piece="piece" @close="returnOpen = false" />
+
+      <BaseModal title="Réceptionner" :open="receiveOpen" @close="receiveOpen = false" max-width="400px">
+        <div class="space-y-3">
+          <p class="text-[12px] text-gray-600 leading-snug">Nouvelle livraison de <span class="badge-ref">{{ piece.ref }}</span> : la quantité s'ajoute au stock ({{ piece.qty }} actuellement).</p>
+          <div class="flex items-center justify-between">
+            <span class="label">Quantité reçue</span>
+            <div class="qty-stepper">
+              <button @click="receiveQty = Math.max(1, receiveQty - 1)" aria-label="Moins"><AppIcon name="minus" class="w-4 h-4" /></button>
+              <span>{{ receiveQty }}</span>
+              <button @click="receiveQty = receiveQty + 1" aria-label="Plus"><AppIcon name="plus" class="w-4 h-4" /></button>
+            </div>
+          </div>
+          <div class="flex flex-col gap-1"><label class="label">Prix d'achat unitaire HT (€)</label><input v-model="receiveCost" type="number" step="0.01" min="0" inputmode="decimal" placeholder="0.00" class="input"></div>
+          <div class="flex flex-col gap-1"><label class="label">N° de BL ou de facture</label><input v-model="receiveDoc" placeholder="BL-123456" class="input font-mono"></div>
+        </div>
+        <div class="flex gap-2 mt-5 justify-end">
+          <button class="btn btn-secondary" @click="receiveOpen = false">Annuler</button>
+          <button class="btn btn-primary" :disabled="receiving" @click="confirmReceive"><AppIcon name="check" class="w-4 h-4" /> {{ receiving ? 'Enregistrement…' : 'Ajouter au stock' }}</button>
+        </div>
+      </BaseModal>
 
       <BaseModal title="Sortir du stock" :open="outOpen" @close="outOpen = false" max-width="380px">
         <div class="flex items-center gap-3 mb-4">

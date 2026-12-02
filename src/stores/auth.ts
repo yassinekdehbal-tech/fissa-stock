@@ -3,7 +3,7 @@ import { ref, computed } from 'vue'
 import { supabase } from '@/lib/supabase'
 import type { ProfileRow } from '@/lib/supabase'
 
-export type PermKey = 'magasinier' | 'vendeur' | 'historique'
+export type PermKey = 'magasinier' | 'vendeur' | 'historique' | 'responsable' | 'livreur'
 
 /**
  * Store d'authentification — Supabase Auth (email + mot de passe).
@@ -31,6 +31,8 @@ export const useAuthStore = defineStore('auth', () => {
             magasinier: profile.value.perm_magasinier,
             vendeur: profile.value.perm_vendeur,
             historique: profile.value.perm_historique,
+            responsable: profile.value.perm_responsable,
+            livreur: profile.value.perm_livreur,
           },
         }
       : null,
@@ -42,6 +44,8 @@ export const useAuthStore = defineStore('auth', () => {
     if (perm === 'magasinier') return profile.value.perm_magasinier
     if (perm === 'vendeur') return profile.value.perm_vendeur
     if (perm === 'historique') return profile.value.perm_historique
+    if (perm === 'responsable') return profile.value.perm_responsable
+    if (perm === 'livreur') return profile.value.perm_livreur
     return false
   }
 
