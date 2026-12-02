@@ -66,8 +66,11 @@ Même ordre : la base d'abord, l'application ensuite.
    la seconde bloque d'office le retour commercial de la catégorie « Électricité ».
 2. **Fait le 02/12/2026.** Branche fusionnée (demande de fusion n° 26), application
    déployée par Vercel sur `stock.fissagroupe.fr`.
-3. **Reste à faire.** Essayer depuis l'application en ligne, avec un vrai compte : une
-   vente de test, son retour, le tri de la pièce, l'annulation.
+3. **Fait le 02/12/2026.** Essai depuis l'application en ligne, avec le compte
+   administrateur, sur la pièce de test `AU0001` : vente `T-2026-00009` (2 pièces, 2,00 €),
+   retour commercial `RC-2026-00001` remis en vente et remboursé en espèces, puis annulé ;
+   garantie `RC-2026-00002` mise de côté, remboursée par carte, puis triée « remise en
+   vente ». Stock, caisse et historique contrôlés en base après chaque geste.
 
 Contrôles faits en production après application : empreinte des 7 fonctions identique à
 celle des fichiers testés ; droits d'exécution retirés au rôle anonyme ; retour complet
@@ -75,6 +78,11 @@ celle des fichiers testés ; droits d'exécution retirés au rôle anonyme ; ret
 côté puis triée, appel sans session refusé) joué avec le compte administrateur dans une
 transaction annulée, sans aucune donnée laissée en base. Le blocage par catégorie n'a pas
 pu y être essayé : aucune pièce électrique n'a encore été vendue au comptoir.
+
+L'essai en ligne laisse en production la vente `T-2026-00009`, les retours `RC-2026-00001`
+(annulé) et `RC-2026-00002`, et quatre lignes de caisse du 02/12/2026 (solde + 1,00 €).
+La pièce `AU0001` est de nouveau archivée, stock à zéro. Restent à essayer : le renvoi au
+fournisseur et le rebut depuis le tri, un compte vendeur, un compte magasinier.
 
 ## 3. Socle
 
