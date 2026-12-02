@@ -294,6 +294,7 @@ Client (vitrine/boutique FISSA, SEO)  ──►  fiche pièce  ──►  contac
 | 22/07/2026 | 1.2 | Multidiffusion : entités `SalesChannel` + `Publication` (§3.6), flux multidiffusion & anti-survente (§5.4), vente directe secondaire (§5.5), fonctions couche canaux (§4.6), page `/multidiffusion` |
 | 20/10/2026 | 1.x | Catégories paramétrables (table `categories`, écran `/categories`), `pieces.cat` texte rattaché, génération des références (`ref_counters`, `format_piece_ref`, `next_piece_ref_for`, `peek_piece_ref`, trigger `pieces_assign_ref`). MAJ §3.1, §4.1, §5.1 |
 | 26/11/2026 | 1.3 | Socle des retours et retours fournisseur : tables `stock_receipts`, `doc_counters`, `cash_entries`, `supplier_returns`, `supplier_return_lines` ; colonnes `sales.number`, `profiles.perm_responsable`, `profiles.perm_livreur` ; mouvements `retour-fournisseur` / `retour-fournisseur-annule` ; RPC `receive_stock` et `supplier_return_*` ; stores `supplierReturns`, `receipts`, `cash` ; routes `/retours-fournisseur`. Détail dans `RETOURS.md` |
+| 02/12/2026 | 1.4 | Retours client et garantie : tables `customer_returns`, `customer_return_lines` ; colonnes `categories.returns_blocked`, `cash_entries.customer_return_id` ; mouvements `retour-client` / `retour-client-annule` ; RPC `customer_return_create`, `customer_return_resolve`, `customer_return_cancel` ; store `customerReturns` ; route `/retours-client`. Détail dans `RETOURS.md` §8 |
 
 ---
 

@@ -12,6 +12,7 @@ import { usePublicationsStore } from './stores/publications'
 import { useSuppliersStore } from './stores/suppliers'
 import { useLeadsStore } from './stores/leads'
 import { useSupplierReturnsStore } from './stores/supplierReturns'
+import { useCustomerReturnsStore } from './stores/customerReturns'
 import { useCashStore } from './stores/cash'
 import { useNative } from './composables/useNative'
 import AppSidebar from './components/ui/AppSidebar.vue'
@@ -34,6 +35,7 @@ const publications = usePublicationsStore()
 const suppliers = useSuppliersStore()
 const leads = useLeadsStore()
 const supplierReturns = useSupplierReturnsStore()
+const customerReturns = useCustomerReturnsStore()
 const cash = useCashStore()
 const { initNative } = useNative()
 
@@ -62,6 +64,7 @@ function startInternal() {
   suppliers.listen()
   leads.listen()
   supplierReturns.listen()
+  customerReturns.listen()
   cash.listen()
 }
 

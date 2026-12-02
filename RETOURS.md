@@ -20,7 +20,7 @@ Ils sont construits dans cet ordre, sur un socle commun.
 |---|---|---|
 | 1 | Socle : permissions, réceptions (prix d'achat, BL), n° de ticket, journal de caisse, numérotation par type de document | **En ligne** depuis le 02/12/2026 (base depuis le 27/11/2026) |
 | 2 | Retours fournisseur | **En ligne** depuis le 02/12/2026 (base depuis le 27/11/2026) |
-| 3 | Retours client et garantie | À faire |
+| 3 | Retours client et garantie | **En ligne** depuis le 02/12/2026 |
 | 4 | Devis atelier, réservation, liste « à commander » | À faire |
 | 5 | Rapprochement à la réception, avancement par rubrique, notifications client | À faire |
 
@@ -56,13 +56,33 @@ Reste à contrôler depuis l'application en ligne, avec un vrai compte : un reto
 une pièce de test, dont l'envoi de la photo du bon tamponné et le retrait de l'annonce quand
 le stock tombe à zéro.
 
+### Étape 3, retours client
+
+Même ordre : la base d'abord, l'application ensuite.
+
+1. **Fait le 02/12/2026.** Migrations appliquées, dans l'ordre :
+   `supabase/migrations/20261202900001_customer_returns_enums.sql` puis
+   `supabase/migrations/20261202900002_customer_returns.sql`. Elles sont additives ;
+   la seconde bloque d'office le retour commercial de la catégorie « Électricité ».
+2. **Fait le 02/12/2026.** Branche fusionnée (demande de fusion n° 26), application
+   déployée par Vercel sur `stock.fissagroupe.fr`.
+3. **Reste à faire.** Essayer depuis l'application en ligne, avec un vrai compte : une
+   vente de test, son retour, le tri de la pièce, l'annulation.
+
+Contrôles faits en production après application : empreinte des 7 fonctions identique à
+celle des fichiers testés ; droits d'exécution retirés au rôle anonyme ; retour complet
+(reprise avec remboursement, dépassement de quantité refusé, annulation, garantie mise de
+côté puis triée, appel sans session refusé) joué avec le compte administrateur dans une
+transaction annulée, sans aucune donnée laissée en base. Le blocage par catégorie n'a pas
+pu y être essayé : aucune pièce électrique n'a encore été vendue au comptoir.
+
 ## 3. Socle
 
 ### Permissions
 
 | Permission | Qui | Ce qu'elle ouvre |
 |---|---|---|
-| `responsable` | personne de confiance | pointage des avoirs fournisseur ; demain, dérogation sur un retour client bloqué |
+| `responsable` | personne de confiance | pointage des avoirs fournisseur ; dérogation sur un retour client bloqué, tri des pièces reprises, annulation d'un retour client |
 | `livreur` | livreur | validation par scan et remise des retours au fournisseur |
 
 L'administrateur a toutes les permissions. Un utilisateur ne peut pas se les attribuer
@@ -84,7 +104,7 @@ Prix d'achat unitaire HT et n° de BL ou de facture de chaque approvisionnement.
 
 Une série continue par organisation, par type et par année : `FACT-`, `DEV-`, `AV-`
 (factures, devis, avoirs, table `invoices`), `T-` (tickets de vente), `BR-` (bons de
-retour fournisseur). Remplace `invoice_counters`, dont les valeurs sont reprises.
+retour fournisseur), `RC-` (retours client). Remplace `invoice_counters`, dont les valeurs sont reprises.
 
 ### Ticket de vente — `sales.number`
 
@@ -94,9 +114,9 @@ panier, dans l'historique et en caisse. C'est lui qui rattachera un retour clien
 ### Journal de caisse — table `cash_entries`
 
 Une ligne par encaissement ou décaissement, montant signé. Écrit uniquement par les RPC :
-la vente comptoir (`checkout_sale`, montant remisé) et le remboursement fournisseur.
-L'écran **Caisse** additionne ce journal. Les types `remboursement-client`, `acompte` et
-`reglement` sont prévus pour les étapes 3 et 4.
+la vente comptoir (`checkout_sale`, montant remisé), le remboursement fournisseur et le
+remboursement d'un client (`remboursement-client`, en négatif). L'écran **Caisse**
+additionne ce journal. Les types `acompte` et `reglement` sont prévus pour l'étape 4.
 
 ## 4. Retours fournisseur
 
@@ -173,6 +193,16 @@ Deux décisions restent ouvertes, elles concernent l'étape 4 :
    chantier la décompte aussitôt) pour « réservé à la validation du devis, sorti à l'utilisation ».
 6. **Notifications client** : e-mail seul au début, ou SMS dès le départ (coût par envoi).
 
+Choix de l'étape 3, à confirmer eux aussi :
+
+7. **Remboursement** : le vendeur rembourse seul, jusqu'au prix payé. Un responsable
+   n'intervient que pour une catégorie bloquée ou une annulation.
+8. **Catégories bloquées** : « Électricité » seulement au départ ; l'administrateur en
+   ajoute ou en retire dans **Catégories**.
+9. **Délai de retour** : aucun délai imposé par l'application, la décision reste au comptoir.
+10. **Garantie** : la pièce reprise est mise de côté par défaut, jamais remise en vente
+    sans avoir été regardée.
+
 ## 6. Limites connues
 
 - Une annonce retirée parce que le stock est tombé à zéro n'est pas republiée si le
@@ -198,15 +228,114 @@ node supabase/tests/retours.test.mjs
 
 La migration du bucket `documents` n'est pas couverte (schéma `storage` propre à Supabase).
 
-## 8. Suite : étape 3, retours client
+`supabase/tests/retours-client.test.mjs` rejoue en plus les deux migrations de l'étape 3 et
+déroule 79 vérifications : droits de chaque rôle, plafond des quantités, blocage par
+catégorie et dérogation, les quatre sorts d'une pièce, tri après contrôle, plafond du
+remboursement (remise, retours partiels, centime d'arrondi), caisse, annulation et ses
+refus, pièce supprimée, cloisonnement entre organisations.
 
-- Retour rattaché au ticket `T-…`, quantité plafonnée à ce qui a été vendu moins ce qui
-  est déjà revenu.
-- Trois issues : remise en vente, mise de côté pour contrôle, renvoi au fournisseur
-  (ligne `retour-client` d'un bon de retour).
-- Blocage par catégorie (pièces électriques), dérogation tracée d'un responsable.
-- **Deux parcours distincts** : retour commercial, refusable ; garantie pour défaut, qui
-  ne se refuse pas au motif de la catégorie. Les ventes à distance ouvrent en plus un
-  droit de rétractation. Règles à valider avec le comptable ou un juriste.
-- Remboursement au journal de caisse (`remboursement-client`), avoir `AV-…` si la vente
-  était facturée.
+```
+node supabase/tests/retours-client.test.mjs
+```
+
+Les écrans ont été parcourus dans un aperçu local à données factices (vendeur, responsable,
+administrateur ; ordinateur et téléphone). Ils n'ont pas encore servi sur des données réelles.
+
+## 8. Retours client et garantie (étape 3)
+
+En ligne depuis le 02/12/2026 : voir « Mise en service ».
+
+### Le trajet
+
+```
+Ticket T-… retrouvé ──► pièces et quantités reprises ──► sort de chaque pièce ──► remboursement
+(numéro, client ou        plafonnées à ce qui a été       remise en vente             au plus ce que le
+ référence de la pièce)   vendu, moins le déjà revenu     mise de côté pour contrôle  client a payé,
+                                                          renvoi au fournisseur       écrit en caisse
+                                                          rebut
+```
+
+- **On part du ticket.** Écran **Retours client** : recherche par numéro de ticket, nom du
+  client ou référence de la pièce (client venu sans son ticket). Sans ticket retrouvé,
+  pas de retour.
+- **Deux parcours.** *Retour commercial* : le client change d'avis ou s'est trompé ; c'est
+  un geste, il peut être refusé. *Garantie* : la pièce a un défaut ou n'est pas conforme ;
+  la reprise ne dépend pas de la catégorie.
+- **Blocage par catégorie.** Une catégorie peut refuser le retour commercial
+  (`categories.returns_blocked`, réglage de l'administrateur dans **Catégories**, bouton
+  « retour »). Au départ, seule « Électricité » est bloquée. Le vendeur est arrêté ; un
+  responsable ou l'administrateur peut déroger en écrivant un motif, conservé avec son nom.
+- **Quantités.** Jamais plus que ce qui a été vendu sur la ligne, moins ce qui est déjà
+  revenu. Un retour annulé ne compte plus.
+- **Sort de la pièce**, choisi ligne par ligne :
+  - *remise en vente* : la quantité revient dans le stock (mouvement `retour-client`), une
+    pièce archivée parce qu'épuisée redevient visible ;
+  - *mise de côté pour contrôle* : rien ne bouge, la pièce attend dans « Pièces à trier »
+    (proposé par défaut en garantie) ;
+  - *renvoi au fournisseur* : la pièce rejoint le bon `BR-…` en préparation de ce
+    fournisseur, motif « retour client » ; la suite est celle de l'étape 2 ;
+  - *rebut* : la pièce ne revient pas en stock.
+- **Tri.** Un magasinier, un responsable ou l'administrateur décide ensuite du sort d'une
+  pièce mise de côté : remise en vente, renvoi au fournisseur ou rebut.
+- **Remboursement.** Le maximum est le prix payé pour les pièces reprises, remise du
+  ticket déduite. Tous retours confondus, un ticket ne rembourse jamais plus que son
+  total. Le montant peut être baissé, ou mis à zéro (échange, reprise sans remboursement).
+  Il est rendu par défaut dans le mode de paiement de la vente et écrit en négatif au
+  journal de caisse (`remboursement-client`, libellé `RC-…`).
+- **Annulation.** Un retour saisi par erreur s'annule avec un motif (responsable ou
+  administrateur) : les pièces remises en vente ressortent du stock (mouvement
+  `retour-client-annule`), le remboursement est contre-passé en caisse. Refusée si une
+  pièce est déjà sur un bon de retour fournisseur, ou si elle a été revendue entre-temps.
+
+### Suivi
+
+- Écran **Retours client** : pièces à trier, retours du mois, remboursé du mois, liste des
+  retours (tous, commerciaux, garanties, annulés) avec le détail de chaque ligne, la
+  dérogation et le lien vers le bon fournisseur.
+- Menu : pastille du nombre de pièces à trier. Tableau de bord : rappel des pièces à trier.
+- Historique : mouvements « Retour client ». Caisse : ligne « Remboursement client ».
+
+### Qui fait quoi
+
+| Action | Admin | Vendeur | Magasinier | Responsable |
+|---|---|---|---|---|
+| Reprendre une pièce sur un ticket, rembourser | oui | oui | non | oui |
+| Trier une pièce mise de côté ; décider un renvoi au fournisseur | oui | non | oui | oui |
+| Déroger à un blocage de catégorie ; annuler un retour | oui | non | non | oui |
+| Bloquer ou rouvrir une catégorie | oui | non | non | non |
+
+Un compte qui cumule « vendeur » et « magasinier » peut reprendre une pièce et l'envoyer
+directement au fournisseur.
+
+### Données
+
+- `customer_returns` : le retour (numéro `RC-AAAA-NNNNN`, ticket, parcours, remboursement
+  maximum et rendu, mode, dérogation, annulation).
+- `customer_return_lines` : les pièces (ligne du ticket, quantité, prix payé, motif, sort,
+  décision après contrôle, bon fournisseur lié).
+- `categories.returns_blocked`, `cash_entries.customer_return_id`, mouvements
+  `retour-client` et `retour-client-annule`.
+- Lecture par toute l'équipe de l'organisation ; écriture par RPC uniquement :
+  `customer_return_create`, `customer_return_resolve`, `customer_return_cancel`.
+- Migrations : `20261202900001_customer_returns_enums.sql` (types de mouvement, à part
+  parce qu'une nouvelle valeur ne s'utilise pas dans la transaction qui la crée) puis
+  `20261202900002_customer_returns.sql`.
+
+### Ce que l'étape ne fait pas
+
+- **Ventes en ligne.** Seuls les tickets du comptoir se reprennent ici. Une commande eBay
+  ou d'un autre canal (`marketplace_orders`) se rembourse chez le canal ; le droit de
+  rétractation des ventes à distance n'est pas géré.
+- **Avoir `AV-…`.** Les ventes au comptoir ne sont pas facturées : le retour produit un
+  numéro `RC-…` et une ligne de caisse, pas d'avoir. À reprendre si la facturation des
+  ventes arrive.
+- **Délai.** L'application affiche la date de la vente mais ne refuse pas un retour tardif.
+- **Annonce en ligne.** Une pièce remise en vente n'est pas republiée d'elle-même sur les
+  canaux : à relancer depuis la fiche pièce.
+- **Pièce supprimée du stock.** Elle se reprend et se rembourse, mais ne peut que passer
+  au rebut.
+- **Échange.** Il se fait en deux gestes : le retour (remboursé ou non), puis une nouvelle
+  vente au panier.
+- **Règles légales.** Durées de garantie, retour commercial, mentions à remettre au
+  client : à valider avec le comptable ou un juriste avant d'afficher une politique de
+  retour aux clients.

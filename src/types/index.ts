@@ -67,7 +67,7 @@ export type PieceState = 'Neuf' | 'Bon état' | 'Très bon état' | 'État moyen
 
 export interface HistoryEntry {
   _id?: string
-  type: 'vente' | 'ajout' | 'modif' | 'suppression' | 'connexion' | 'retour'
+  type: 'vente' | 'ajout' | 'modif' | 'suppression' | 'connexion' | 'retour' | 'retour-client'
   ref: string
   name: string
   qty?: number
@@ -129,6 +129,8 @@ export interface Category {
   color: CategoryColor
   sort: number
   archived: boolean
+  /** Retour commercial refusé pour cette catégorie, sauf dérogation d'un responsable. */
+  returnsBlocked: boolean
 }
 
 /** Fournisseur de pièces neuves (table `suppliers`). */
@@ -338,6 +340,106 @@ export interface SupplierReturn {
   deductedInvoice: string
   settledAt: string | null
   lines: SupplierReturnLine[]
+}
+
+/** Retour client : parcours commercial (refusable) ou garantie pour défaut. */
+export type CustomerReturnKind = 'commercial' | 'garantie'
+export const CUSTOMER_RETURN_KIND_LABELS: Record<CustomerReturnKind, string> = {
+  commercial: 'Retour commercial',
+  garantie: 'Garantie',
+}
+
+export type CustomerReturnReason =
+  | 'erreur-client' | 'incompatible' | 'plus-besoin' | 'defectueuse' | 'non-conforme' | 'autre'
+export const CUSTOMER_RETURN_REASON_LABELS: Record<CustomerReturnReason, string> = {
+  'erreur-client': 'Erreur du client',
+  incompatible: 'Non compatible avec le véhicule',
+  'plus-besoin': 'Plus besoin',
+  defectueuse: 'Pièce défectueuse',
+  'non-conforme': 'Non conforme à la vente',
+  autre: 'Autre',
+}
+/** Motifs proposés selon le parcours. */
+export const CUSTOMER_RETURN_REASONS: Record<CustomerReturnKind, CustomerReturnReason[]> = {
+  commercial: ['erreur-client', 'incompatible', 'plus-besoin', 'autre'],
+  garantie: ['defectueuse', 'non-conforme', 'autre'],
+}
+
+/** Ce que devient la pièce reprise. */
+export type CustomerReturnOutcome = 'restock' | 'controle' | 'fournisseur' | 'rebut'
+export const CUSTOMER_RETURN_OUTCOME_LABELS: Record<CustomerReturnOutcome, string> = {
+  restock: 'Remise en vente',
+  controle: 'Mise de côté pour contrôle',
+  fournisseur: 'Renvoi au fournisseur',
+  rebut: 'Rebut',
+}
+
+export interface CustomerReturnLine {
+  id: string
+  returnId: string
+  saleItemId: string | null
+  pieceId: string | null
+  ref: string
+  name: string
+  qty: number
+  /** Prix payé à l'unité, remise du ticket déduite. */
+  unitPrice: number
+  reason: CustomerReturnReason
+  reasonNote: string
+  outcome: CustomerReturnOutcome
+  /** Décision prise après contrôle ; null tant que la pièce attend. */
+  resolvedOutcome: Exclude<CustomerReturnOutcome, 'controle'> | null
+  resolvedAt: string | null
+  supplierReturnId: string | null
+}
+
+export interface CustomerReturn {
+  id: string
+  number: string
+  saleId: string | null
+  saleNumber: string
+  kind: CustomerReturnKind
+  status: 'valide' | 'annule'
+  client: string
+  notes: string
+  refundMax: number
+  refundAmount: number
+  refundPayment: string | null
+  overrideBy: string | null
+  overrideReason: string
+  createdBy: string | null
+  createdAt: string
+  cancelledAt: string | null
+  cancelReason: string
+  lines: CustomerReturnLine[]
+}
+
+/** Ligne d'un ticket de vente, avec ce qui peut encore être repris. */
+export interface ReturnableItem {
+  saleItemId: string
+  pieceId: string | null
+  ref: string
+  name: string
+  /** Catégorie actuelle de la pièce ; vide si la pièce a été supprimée. */
+  cat: string
+  qtySold: number
+  qtyReturned: number
+  /** Prix payé à l'unité, remise déduite. */
+  unitPrice: number
+}
+
+/** Ticket de vente retrouvé pour un retour. */
+export interface ReturnableSale {
+  id: string
+  number: string
+  createdAt: string
+  client: string
+  payment: string | null
+  discount: number
+  total: number
+  /** Déjà remboursé sur ce ticket, retours annulés exclus. */
+  refunded: number
+  items: ReturnableItem[]
 }
 
 /** Ligne du journal de caisse (table `cash_entries`) ; montant signé. */

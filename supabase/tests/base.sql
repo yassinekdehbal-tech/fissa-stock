@@ -182,3 +182,15 @@ begin
   return new;
 end; $$;
 create trigger trg_invoice_number before insert on public.invoices for each row execute function public.assign_invoice_number();
+
+create table public.categories (
+  id uuid primary key default gen_random_uuid(),
+  org_id uuid not null default public.current_org_id() references public.organizations(id) on delete cascade,
+  key text not null,
+  label text not null,
+  archived boolean not null default false,
+  created_at timestamptz not null default now(),
+  unique (org_id, key)
+);
+alter table public.categories enable row level security;
+create policy categories_read on public.categories for select to authenticated using (org_id = public.current_org_id());

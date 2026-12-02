@@ -123,6 +123,14 @@ async function toggleArchive(c: Category) {
   } catch (e) { toast(e instanceof Error ? e.message : String(e), true) }
 }
 
+/** Bloque ou rouvre le retour commercial des pièces de cette catégorie. */
+async function toggleReturns(c: Category) {
+  try {
+    await cats.update(c.id, { returnsBlocked: !c.returnsBlocked })
+    toast(c.returnsBlocked ? `Retour commercial de nouveau accepté pour « ${c.label} »` : `Retour commercial bloqué pour « ${c.label} »`)
+  } catch (e) { toast(e instanceof Error ? e.message : String(e), true) }
+}
+
 async function remove(c: Category) {
   if (count(c.key)) { toast('Des pièces utilisent cette catégorie : archivez-la plutôt', true); return }
   if (!confirm(`Supprimer la catégorie « ${c.label} » ?`)) return
@@ -165,18 +173,22 @@ async function move(c: Category, dir: -1 | 1) {
       <div class="rounded-xl border border-blue-100 bg-blue-50/60 p-3 text-[12px] text-gray-700 leading-snug">
         Le <strong>code</strong> (2 lettres) est le début des références générées : <span class="font-mono font-semibold">MT0142</span> = 142<sup>e</sup> pièce de la catégorie <span class="font-mono font-semibold">MT</span>. Les lettres I, O et Q sont exclues pour ne pas être confondues avec 1 et 0. Les références déjà attribuées ne changent jamais, même si le code est modifié.
       </div>
+      <div class="rounded-xl border border-gray-200 bg-gray-50 p-3 text-[12px] text-gray-700 leading-snug">
+        Le bouton <AppIcon name="undo" class="w-3.5 h-3.5 inline -mt-0.5" /> bloque le <strong>retour commercial</strong> d'une catégorie (pièces électriques, par exemple) : le vendeur ne peut plus reprendre ces pièces quand le client change d'avis, sauf dérogation d'un responsable. La <strong>garantie</strong> pour une pièce défectueuse reste toujours possible.
+      </div>
 
       <div class="card divide-y divide-gray-100">
         <div v-for="(c, i) in cats.categories" :key="c.id" class="flex items-center gap-3 px-3 py-2.5" :class="c.archived ? 'opacity-60' : ''">
           <span class="w-9 h-9 rounded-lg flex items-center justify-center font-mono font-bold text-[13px] shrink-0" :class="[CATEGORY_COLORS[c.color].bgClass, CATEGORY_COLORS[c.color].textClass]">{{ c.code }}</span>
           <div class="min-w-0 flex-1">
-            <div class="text-[14px] font-semibold text-gray-900 truncate">{{ c.label }} <span v-if="c.archived" class="badge badge-gray ml-1">Archivée</span></div>
+            <div class="text-[14px] font-semibold text-gray-900 truncate">{{ c.label }} <span v-if="c.archived" class="badge badge-gray ml-1">Archivée</span><span v-if="c.returnsBlocked" class="badge badge-red ml-1">Sans retour</span></div>
             <div class="text-[12px] text-gray-500">{{ count(c.key) }} pièce{{ count(c.key) > 1 ? 's' : '' }} · <button class="text-blue-600 hover:underline font-medium" @click="openSubs(c)">{{ subs.forCat(c.key).length }} sous-catégorie{{ subs.forCat(c.key).length > 1 ? 's' : '' }}</button></div>
           </div>
           <div class="flex items-center gap-0.5 shrink-0">
             <button class="icon-btn" :disabled="i === 0" @click="move(c, -1)" aria-label="Monter" title="Monter"><AppIcon name="chevron-up" class="w-4 h-4" /></button>
             <button class="icon-btn" :disabled="i === cats.categories.length - 1" @click="move(c, 1)" aria-label="Descendre" title="Descendre"><AppIcon name="chevron-down" class="w-4 h-4" /></button>
             <button class="icon-btn" @click="openEdit(c)" aria-label="Modifier" title="Modifier"><AppIcon name="edit" class="w-4 h-4" /></button>
+            <button class="icon-btn" :class="c.returnsBlocked ? 'text-red-600' : ''" @click="toggleReturns(c)" :aria-pressed="c.returnsBlocked" :aria-label="c.returnsBlocked ? 'Accepter de nouveau le retour commercial' : 'Bloquer le retour commercial'" :title="c.returnsBlocked ? 'Retour commercial bloqué : cliquer pour l\'accepter de nouveau' : 'Bloquer le retour commercial de cette catégorie'"><AppIcon name="undo" class="w-4 h-4" /></button>
             <button class="icon-btn" @click="toggleArchive(c)" :aria-label="c.archived ? 'Réactiver' : 'Archiver'" :title="c.archived ? 'Réactiver' : 'Archiver'"><AppIcon :name="c.archived ? 'refresh' : 'lock'" class="w-4 h-4" /></button>
             <button v-if="!count(c.key)" class="icon-btn text-red-600" @click="remove(c)" aria-label="Supprimer" title="Supprimer"><AppIcon name="trash" class="w-4 h-4" /></button>
           </div>
