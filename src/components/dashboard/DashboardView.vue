@@ -12,6 +12,7 @@ import { useCategoriesStore } from '@/stores/categories'
 import { usePublicationsStore } from '@/stores/publications'
 import { useLeadsStore } from '@/stores/leads'
 import { useSupplierReturnsStore } from '@/stores/supplierReturns'
+import { useCustomerReturnsStore } from '@/stores/customerReturns'
 import { LEAD_KIND_LABELS } from '@/types'
 
 const router = useRouter()
@@ -23,6 +24,7 @@ const cart = useCartStore()
 const pub = usePublicationsStore()
 const leads = useLeadsStore()
 const supplierReturns = useSupplierReturnsStore()
+const customerReturns = useCustomerReturnsStore()
 const canSeeReturns = computed(() => auth.isAdmin || auth.hasPerm('magasinier') || auth.hasPerm('responsable'))
 
 const firstName = computed(() => (auth.currentUser?.name || '').split(' ')[0] || '')
@@ -169,6 +171,16 @@ const canSell = computed(() => auth.isAdmin || auth.hasPerm('vendeur'))
         <span class="block text-[11px] text-gray-600 truncate">
           {{ supplierReturns.awaitingCredit.length }} bon{{ supplierReturns.awaitingCredit.length > 1 ? 's' : '' }} remis sans avoir · {{ supplierReturns.preparing.length }} en attente du livreur
         </span>
+      </span>
+      <AppIcon name="chevron-right" class="w-4 h-4 text-gray-400" />
+    </router-link>
+
+    <!-- Retours client : pièces mises de côté, à trier -->
+    <router-link v-if="canSeeReturns && customerReturns.awaitingControl.length" to="/retours-client" class="card p-4 flex items-center gap-3 border-orange-200 bg-orange-50/50 hover:bg-orange-50">
+      <span class="w-10 h-10 rounded-lg bg-orange-100 text-orange-600 flex items-center justify-center"><AppIcon name="refresh" class="w-5 h-5" /></span>
+      <span class="flex-1 min-w-0">
+        <span class="block text-[14px] font-bold text-gray-900">{{ customerReturns.awaitingControl.length }} pièce{{ customerReturns.awaitingControl.length > 1 ? 's' : '' }} reprise{{ customerReturns.awaitingControl.length > 1 ? 's' : '' }} à trier</span>
+        <span class="block text-[11px] text-gray-600 truncate">Retours client mis de côté : remise en vente, renvoi au fournisseur ou rebut</span>
       </span>
       <AppIcon name="chevron-right" class="w-4 h-4 text-gray-400" />
     </router-link>

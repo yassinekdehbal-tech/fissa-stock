@@ -21,6 +21,7 @@ export const useHistoryStore = defineStore('history', () => {
   function mvType(t: string): HistoryEntry['type'] {
     if (t === 'ajout') return 'ajout'
     if (t === 'retour-fournisseur' || t === 'retour-fournisseur-annule') return 'retour'
+    if (t === 'retour-client' || t === 'retour-client-annule') return 'retour-client'
     if (t === 'sortie-chantier' || t === 'vente-marketplace') return 'vente'
     return 'modif'
   }
@@ -46,10 +47,11 @@ export const useHistoryStore = defineStore('history', () => {
         _id: m.id as string,
         type: mvType(m.type as string),
         ref: (m.ref as string) ?? '',
-        name: ((m.name as string) ?? '') + (m.type === 'retour-fournisseur-annule' ? ' (réintégrée en stock)' : ''),
+        name: ((m.name as string) ?? '') + (m.type === 'retour-fournisseur-annule' ? ' (réintégrée en stock)' : m.type === 'retour-client' ? ' (reprise au client, remise en stock)' : m.type === 'retour-client-annule' ? ' (retour client annulé, ressortie du stock)' : ''),
         qty: Math.abs((m.qty_delta as number) ?? 0),
-        prixVente: (m.prix as number) ?? undefined,
-        // Bon de retour (BR-…) ou n° de BL d'une réception
+        // Un retour client n'est pas une recette : son prix n'est pas affiché comme une vente
+        prixVente: mvType(m.type as string) === 'retour-client' ? undefined : (m.prix as number) ?? undefined,
+        // Bon de retour (BR-… ou RC-…) ou n° de BL d'une réception
         ticket: (m.note as string) || undefined,
         user: nameById[m.user_id as string] ?? '',
         ts,

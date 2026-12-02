@@ -33,6 +33,7 @@ const typeStyles: Record<string, { bg: string; text: string; label: string }> = 
   ajout: { bg: 'bg-blue-50', text: 'text-blue-700', label: 'Ajout' },
   modif: { bg: 'bg-amber-50', text: 'text-amber-700', label: 'Modification' },
   retour: { bg: 'bg-orange-50', text: 'text-orange-700', label: 'Retour fournisseur' },
+  'retour-client': { bg: 'bg-teal-50', text: 'text-teal-700', label: 'Retour client' },
   suppression: { bg: 'bg-red-50', text: 'text-red-700', label: 'Supprimé' },
   connexion: { bg: 'bg-violet-50', text: 'text-violet-700', label: 'Connexion' }
 }
@@ -52,6 +53,7 @@ const typeStyles: Record<string, { bg: string; text: string; label: string }> = 
         <option value="ajout">Ajouts</option>
         <option value="modif">Modifications</option>
         <option value="retour">Retours fournisseur</option>
+        <option value="retour-client">Retours client</option>
         <option value="connexion">Connexions</option>
       </select>
       <input

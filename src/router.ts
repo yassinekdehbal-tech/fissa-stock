@@ -22,6 +22,7 @@ const router = createRouter({
     { path: '/commandes', name: 'commandes', component: () => import('./components/multidiffusion/OrdersView.vue'), meta: { requiresAuth: true, title: 'Commandes en ligne', back: '/' } },
     { path: '/retours-fournisseur', name: 'retours-fournisseur', component: () => import('./components/returns/SupplierReturnsView.vue'), meta: { requiresAuth: true, title: 'Retours fournisseur', back: '/' } },
     { path: '/retours-fournisseur/:id', name: 'retour-fournisseur', component: () => import('./components/returns/SupplierReturnView.vue'), meta: { requiresAuth: true, title: 'Bon de retour', back: '/retours-fournisseur' } },
+    { path: '/retours-client', name: 'retours-client', component: () => import('./components/returns/CustomerReturnsView.vue'), meta: { requiresAuth: true, title: 'Retours client', back: '/' } },
     { path: '/demandes', name: 'demandes', component: () => import('./components/leads/LeadsView.vue'), meta: { requiresAuth: true, title: 'Demandes', back: '/' } },
     { path: '/multidiffusion', name: 'multidiffusion', component: () => import('./components/multidiffusion/MultidiffusionView.vue'), meta: { requiresAuth: true, title: 'Multidiffusion', back: '/' } },
     { path: '/fournisseurs', name: 'fournisseurs', component: () => import('./components/stock/SuppliersView.vue'), meta: { requiresAuth: true, title: 'Fournisseurs', back: '/profil' } },

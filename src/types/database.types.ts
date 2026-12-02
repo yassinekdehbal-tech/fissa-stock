@@ -374,6 +374,7 @@ export type Database = {
           key: string
           label: string
           org_id: string
+          returns_blocked: boolean
           sort: number
         }
         Insert: {
@@ -385,6 +386,7 @@ export type Database = {
           key: string
           label: string
           org_id?: string
+          returns_blocked?: boolean
           sort?: number
         }
         Update: {
@@ -396,6 +398,7 @@ export type Database = {
           key?: string
           label?: string
           org_id?: string
+          returns_blocked?: boolean
           sort?: number
         }
         Relationships: []
@@ -812,6 +815,7 @@ export type Database = {
         Row: {
           amount: number
           created_at: string
+          customer_return_id: string | null
           id: string
           kind: string
           label: string
@@ -825,6 +829,7 @@ export type Database = {
         Insert: {
           amount: number
           created_at?: string
+          customer_return_id?: string | null
           id?: string
           kind: string
           label?: string
@@ -838,6 +843,7 @@ export type Database = {
         Update: {
           amount?: number
           created_at?: string
+          customer_return_id?: string | null
           id?: string
           kind?: string
           label?: string
@@ -892,6 +898,135 @@ export type Database = {
           supplier_name?: string
           unit_cost?: number | null
           user_id?: string | null
+        }
+        Relationships: []
+      }
+      customer_returns: {
+        Row: {
+          cancel_reason: string
+          cancelled_at: string | null
+          cancelled_by: string | null
+          client: string
+          created_at: string
+          created_by: string | null
+          id: string
+          kind: string
+          notes: string
+          number: string
+          org_id: string
+          override_by: string | null
+          override_reason: string
+          refund_amount: number
+          refund_max: number
+          refund_payment: Database['public']['Enums']['payment_method'] | null
+          sale_id: string | null
+          sale_number: string
+          status: string
+        }
+        Insert: {
+          cancel_reason?: string
+          cancelled_at?: string | null
+          cancelled_by?: string | null
+          client?: string
+          created_at?: string
+          created_by?: string | null
+          id?: string
+          kind: string
+          notes?: string
+          number: string
+          org_id?: string
+          override_by?: string | null
+          override_reason?: string
+          refund_amount?: number
+          refund_max?: number
+          refund_payment?: Database['public']['Enums']['payment_method'] | null
+          sale_id?: string | null
+          sale_number?: string
+          status?: string
+        }
+        Update: {
+          cancel_reason?: string
+          cancelled_at?: string | null
+          cancelled_by?: string | null
+          client?: string
+          created_at?: string
+          created_by?: string | null
+          id?: string
+          kind?: string
+          notes?: string
+          number?: string
+          org_id?: string
+          override_by?: string | null
+          override_reason?: string
+          refund_amount?: number
+          refund_max?: number
+          refund_payment?: Database['public']['Enums']['payment_method'] | null
+          sale_id?: string | null
+          sale_number?: string
+          status?: string
+        }
+        Relationships: []
+      }
+      customer_return_lines: {
+        Row: {
+          cat: string
+          created_at: string
+          id: string
+          name: string
+          org_id: string
+          outcome: string
+          piece_id: string | null
+          qty: number
+          reason: string
+          reason_note: string
+          ref: string
+          resolved_at: string | null
+          resolved_by: string | null
+          resolved_outcome: string | null
+          return_id: string
+          sale_item_id: string | null
+          supplier_return_id: string | null
+          unit_price: number
+        }
+        Insert: {
+          cat?: string
+          created_at?: string
+          id?: string
+          name?: string
+          org_id?: string
+          outcome: string
+          piece_id?: string | null
+          qty: number
+          reason: string
+          reason_note?: string
+          ref?: string
+          resolved_at?: string | null
+          resolved_by?: string | null
+          resolved_outcome?: string | null
+          return_id: string
+          sale_item_id?: string | null
+          supplier_return_id?: string | null
+          unit_price?: number
+        }
+        Update: {
+          cat?: string
+          created_at?: string
+          id?: string
+          name?: string
+          org_id?: string
+          outcome?: string
+          piece_id?: string | null
+          qty?: number
+          reason?: string
+          reason_note?: string
+          ref?: string
+          resolved_at?: string | null
+          resolved_by?: string | null
+          resolved_outcome?: string | null
+          return_id?: string
+          sale_item_id?: string | null
+          supplier_return_id?: string | null
+          unit_price?: number
         }
         Relationships: []
       }
@@ -1169,6 +1304,20 @@ export type Database = {
         Returns: undefined
       }
       supplier_return_reopen: { Args: { p_return: string }; Returns: undefined }
+      customer_return_create: {
+        Args: {
+          p_sale: string
+          p_kind: string
+          p_lines: Json
+          p_refund?: number | null
+          p_payment?: Database['public']['Enums']['payment_method'] | null
+          p_notes?: string
+          p_override_reason?: string
+        }
+        Returns: Json
+      }
+      customer_return_resolve: { Args: { p_line: string; p_outcome: string; p_supplier?: string | null }; Returns: undefined }
+      customer_return_cancel: { Args: { p_return: string; p_reason: string }; Returns: undefined }
     }
     Enums: {
       barcode_format: 'CODE128' | 'CODE39'
@@ -1189,6 +1338,8 @@ export type Database = {
         | 'archivage'
         | 'retour-fournisseur'
         | 'retour-fournisseur-annule'
+        | 'retour-client'
+        | 'retour-client-annule'
       payment_method: 'especes' | 'carte' | 'virement' | 'cheque'
       piece_state: 'Neuf' | 'Bon état' | 'Très bon état' | 'État moyen' | 'Pour pièces'
       publication_status: 'draft' | 'published' | 'sold' | 'error' | 'delisted'

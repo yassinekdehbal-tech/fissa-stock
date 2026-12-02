@@ -22,6 +22,7 @@ function rowToCategory(r: CategoryRow): Category {
     color: (r.color in CATEGORY_COLORS ? r.color : 'gray') as CategoryColor,
     sort: r.sort,
     archived: r.archived,
+    returnsBlocked: r.returns_blocked,
   }
 }
 
@@ -107,13 +108,14 @@ export const useCategoriesStore = defineStore('categories', () => {
     return rowToCategory(data as CategoryRow)
   }
 
-  async function update(id: string, patch: Partial<Pick<Category, 'label' | 'code' | 'color' | 'sort' | 'archived'>>) {
+  async function update(id: string, patch: Partial<Pick<Category, 'label' | 'code' | 'color' | 'sort' | 'archived' | 'returnsBlocked'>>) {
     const row: Tables['categories']['Update'] = {}
     if (patch.label !== undefined) row.label = patch.label.trim()
     if (patch.code !== undefined) row.code = patch.code.toUpperCase()
     if (patch.color !== undefined) row.color = patch.color
     if (patch.sort !== undefined) row.sort = patch.sort
     if (patch.archived !== undefined) row.archived = patch.archived
+    if (patch.returnsBlocked !== undefined) row.returns_blocked = patch.returnsBlocked
     const { error } = await supabase.from('categories').update(row).eq('id', id)
     if (error) throw translate(error)
     await fetchAll()
