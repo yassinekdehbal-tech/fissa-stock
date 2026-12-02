@@ -161,6 +161,8 @@ async function confirmCancel() {
     await returns.cancel(cancelId.value, cancelReason.value.trim())
     toast('Retour annulé : stock et caisse rétablis')
     cancelId.value = ''
+    // Les pièces redeviennent reprenables : la liste des tickets est relue.
+    if (searched.value) await search()
   } catch (e) {
     toast(e instanceof Error ? e.message : String(e), true)
   } finally {
