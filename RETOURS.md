@@ -2,7 +2,7 @@
 
 > Document de pilotage du chantier « retours ». Il décrit ce qui est construit, les
 > règles retenues, les décisions encore ouvertes et la suite prévue.
-> Dernière mise à jour : 27/11/2026.
+> Dernière mise à jour : 02/12/2026.
 
 ## 1. Pourquoi
 
@@ -18,8 +18,8 @@ Ils sont construits dans cet ordre, sur un socle commun.
 
 | Étape | Contenu | État |
 |---|---|---|
-| 1 | Socle : permissions, réceptions (prix d'achat, BL), n° de ticket, journal de caisse, numérotation par type de document | Base en production le 27/11/2026, **application à déployer** |
-| 2 | Retours fournisseur | Base en production le 27/11/2026, **application à déployer** |
+| 1 | Socle : permissions, réceptions (prix d'achat, BL), n° de ticket, journal de caisse, numérotation par type de document | **En ligne** depuis le 02/12/2026 (base depuis le 27/11/2026) |
+| 2 | Retours fournisseur | **En ligne** depuis le 02/12/2026 (base depuis le 27/11/2026) |
 | 3 | Retours client et garantie | À faire |
 | 4 | Devis atelier, réservation, liste « à commander » | À faire |
 | 5 | Rapprochement à la réception, avancement par rubrique, notifications client | À faire |
@@ -36,7 +36,8 @@ colonnes qui doivent déjà exister.
    - `supabase/migrations/20261126900003_documents_storage.sql`
    - `supabase/migrations/20261127900001_retours_grants.sql` (droits d'exécution resserrés
      sur `assign_sale_number` et `norm_ref`, signalés par l'audit de sécurité Supabase)
-2. **Reste à faire.** Fusionner la branche et laisser Vercel déployer.
+2. **Fait le 02/12/2026.** Branche fusionnée (demande de fusion n° 23), application déployée
+   par Vercel sur `stock.fissagroupe.fr`.
 3. **Reste à faire.** Dans **Utilisateurs**, cocher « Livreur » et « Responsable » sur les
    comptes concernés.
 
@@ -50,6 +51,10 @@ Contrôles faits en production après application : empreinte des 21 fonctions e
 5 tables identique à celle des fichiers testés ; parcours complet (réception, mise en
 retour, scan refusé puis accepté, remise, refus, remboursement, vente) joué avec le compte
 administrateur dans une transaction annulée, sans aucune donnée laissée en base.
+
+Reste à contrôler depuis l'application en ligne, avec un vrai compte : un retour complet sur
+une pièce de test, dont l'envoi de la photo du bon tamponné et le retrait de l'annonce quand
+le stock tombe à zéro.
 
 ## 3. Socle
 
