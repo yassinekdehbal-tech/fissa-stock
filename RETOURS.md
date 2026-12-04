@@ -21,7 +21,7 @@ Ils sont construits dans cet ordre, sur un socle commun.
 | 1 | Socle : permissions, réceptions (prix d'achat, BL), n° de ticket, journal de caisse, numérotation par type de document | **En ligne** depuis le 02/12/2026 (base depuis le 27/11/2026) |
 | 2 | Retours fournisseur | **En ligne** depuis le 02/12/2026 (base depuis le 27/11/2026) |
 | 3 | Retours client et garantie | **En ligne** depuis le 02/12/2026 |
-| 4 | Devis atelier, réservation, liste « à commander » | Écrite et testée le 02/12/2026, **pas encore en ligne** (voir §9) |
+| 4 | Devis atelier, réservation, liste « à commander » | **En ligne** depuis le 04/12/2026 (voir §9) |
 | 5 | Rapprochement à la réception, avancement par rubrique, notifications client | À faire |
 
 ## 2. Mise en service
@@ -86,18 +86,23 @@ fournisseur et le rebut depuis le tri, un compte vendeur, un compte magasinier.
 
 ### Étape 4, devis atelier
 
-Rien n'est encore appliqué ni déployé. Même ordre que pour les étapes précédentes :
+Même ordre que pour les étapes précédentes : la base d'abord, l'application ensuite.
 
-1. **À faire.** Migrations, dans l'ordre :
+1. **Fait le 04/12/2026.** Migrations appliquées, dans l'ordre :
    `supabase/migrations/20261202900003_atelier_enums.sql` puis
    `supabase/migrations/20261202900004_atelier_devis.sql`. La base ne contenait aucun
-   chantier ni aucune facture le 02/12/2026 : le changement de règle ne touche aucune donnée.
-2. **À faire, dans la foulée.** Fusion de la branche et déploiement par Vercel. Entre les
-   deux, l'ancienne application reste utilisable (création d'un chantier, ajout et retrait
-   de pièces), mais son bouton « Terminé » est refusé tant que des pièces sont seulement
-   réservées : ne pas laisser passer de temps entre la base et l'application.
-3. **À faire.** Essai depuis l'application en ligne : un devis, son acceptation avec
-   acompte, une pièce à commander, la pose, la fin du chantier, la facture.
+   chantier ni aucune facture : le changement de règle n'a touché aucune donnée.
+2. **Fait le 04/12/2026.** Branche fusionnée (demande de fusion n° 28), application
+   déployée par Vercel sur `stock.fissagroupe.fr`.
+3. **Reste à faire.** Essai depuis l'application en ligne : un devis, son acceptation avec
+   acompte, une pièce à commander, la pose, la fin du chantier, la facture, l'impression.
+
+Contrôles faits en production après application : empreinte des 27 fonctions identique à
+celle des fichiers testés ; aucune fonction de l'atelier exécutable par le rôle anonyme ;
+parcours complet (devis, écritures directes refusées, acceptation avec acompte, pièce à
+commander, réception, pose et annulation d'une pose, fin de chantier, trop-perçu refusé,
+règlement, facture, suppression refusée, appel sans session refusé) joué avec le compte
+administrateur dans une transaction annulée, sans aucune donnée laissée en base.
 
 ## 3. Socle
 
@@ -397,7 +402,7 @@ directement au fournisseur.
 
 ## 9. Atelier : devis, réservation, à commander (étape 4)
 
-Écrite et testée le 02/12/2026, pas encore en ligne : voir « Mise en service ».
+En ligne depuis le 04/12/2026 : voir « Mise en service ».
 Écran **Atelier** (`/planning`, espace MÉCANIQUE), ouvert à l'administrateur, aux
 magasiniers et aux responsables.
 
