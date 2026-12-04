@@ -44,7 +44,10 @@ export interface Piece {
   donor: string
   source: PieceSource
   condition: PieceCondition
+  /** Quantité vendable (comptoir, boutique). */
   qty: number
+  /** Quantité sur l'étagère mais réservée à un chantier de l'atelier. */
+  reserved?: number
   price: number
   threshold?: number
   zone: string
@@ -192,15 +195,47 @@ export const CATEGORY_COLORS: Record<CategoryColor, Omit<CategoryInfo, 'label' |
 /** Apparence d'une catégorie inconnue ou absente. */
 export const UNKNOWN_CATEGORY: CategoryInfo = { label: '—', icon: '', ...CATEGORY_COLORS.gray }
 
-export type InterventionStatus = 'todo' | 'in_progress' | 'done'
+/** `devis` : en préparation, rien n'est réservé. `annule` : devis refusé ou chantier annulé. */
+export type InterventionStatus = 'devis' | 'todo' | 'in_progress' | 'done' | 'annule'
+export const INTERVENTION_STATUS_LABELS: Record<InterventionStatus, string> = {
+  devis: 'Devis',
+  todo: 'À faire',
+  in_progress: 'En cours',
+  done: 'Terminé',
+  annule: 'Annulé',
+}
 
 export interface InterventionPart {
   id?: string
+  /** Pièce du stock ; vide pour une pièce hors stock, commandée pour le chantier. */
   pieceId: string
   ref: string
   name: string
   qty: number
   prixUnitaire: number
+  /** Tenue pour le chantier : sortie du vendable, encore sur l'étagère. */
+  qtyReserved: number
+  /** Posée sur le véhicule. */
+  qtyUsed: number
+  /** Fournisseur d'une pièce hors stock. */
+  supplierId: string
+  /** Date de la coche « commandée », vide sinon. */
+  orderedAt: string
+}
+
+/** Ligne de main d'œuvre d'un devis ; prix TTC par unité (heure ou forfait). */
+export interface LaborLine {
+  label: string
+  qty: number
+  prix: number
+}
+
+export type PaymentMethod = 'especes' | 'carte' | 'virement' | 'cheque'
+export const PAYMENT_METHOD_LABELS: Record<PaymentMethod, string> = {
+  especes: 'Espèces',
+  carte: 'Carte',
+  virement: 'Virement',
+  cheque: 'Chèque',
 }
 
 export interface Intervention {
@@ -215,11 +250,21 @@ export interface Intervention {
   notes: string
   status: InterventionStatus
   parts: InterventionPart[]
+  /** Total TTC du devis : pièces et main d'œuvre (calculé par la base). */
   estimatedTotal: number
   dateScheduled: string
   dateCreated: string
   dateUpdated: string
   dateDone?: string
+  /** N° du devis (`DEV-…`), attribué par la base à la création. */
+  quoteNumber?: string
+  labor?: LaborLine[]
+  /** Acomptes et règlements encaissés, remboursements déduits. */
+  paidTotal?: number
+  acceptedAt?: string
+  cancelledAt?: string
+  cancelReason?: string
+  invoiceId?: string
 }
 
 /** Origine d'une demande reçue depuis le portail public fissagroupe.fr. */

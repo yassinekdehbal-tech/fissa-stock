@@ -22,6 +22,7 @@ function rowToPiece(r: PieceRow): Piece {
     source: (r.source ?? 'autre') as Piece['source'],
     condition: (r.condition === 'neuve' ? 'neuve' : 'occasion'),
     qty: r.qty,
+    reserved: r.reserved ?? 0,
     price: Number(r.price),
     threshold: r.threshold ?? 0,
     zone: r.zone ?? '',

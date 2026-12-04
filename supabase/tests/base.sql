@@ -194,3 +194,67 @@ create table public.categories (
 );
 alter table public.categories enable row level security;
 create policy categories_read on public.categories for select to authenticated using (org_id = public.current_org_id());
+
+-- Atelier (colonnes relevées en production le 02/12/2026) -----------
+create type public.intervention_status as enum ('todo', 'in_progress', 'done');
+
+alter table public.invoices
+  add column intervention_id uuid,
+  add column client_name text default '',
+  add column client_address text default '',
+  add column client_phone text default '',
+  add column client_email text default '',
+  add column total_ht numeric not null default 0,
+  add column tva_rate numeric not null default 20,
+  add column total_tva numeric not null default 0,
+  add column notes text default '',
+  add column created_by uuid,
+  add column updated_at timestamptz not null default now();
+
+create table public.invoice_lines (
+  id uuid primary key default gen_random_uuid(),
+  invoice_id uuid not null references public.invoices(id) on delete cascade,
+  label text not null default '',
+  kind text not null default 'piece',
+  piece_id uuid,
+  qty numeric not null default 1,
+  unit_price_ht numeric not null default 0,
+  tva_rate numeric not null default 20,
+  org_id uuid not null default public.current_org_id() references public.organizations(id)
+);
+alter table public.invoice_lines enable row level security;
+
+create table public.interventions (
+  id uuid primary key default gen_random_uuid(),
+  client_name text, client_phone text, client_email text,
+  vehicle_make text, vehicle_model text, vehicle_plate text,
+  description text, notes text,
+  status public.intervention_status not null default 'todo',
+  estimated_total numeric not null default 0,
+  date_scheduled timestamptz,
+  date_created timestamptz not null default now(),
+  date_done timestamptz,
+  invoice_id uuid,
+  created_by uuid references public.profiles(id),
+  updated_at timestamptz not null default now(),
+  org_id uuid not null default public.current_org_id() references public.organizations(id)
+);
+alter table public.interventions enable row level security;
+create policy interv_read on public.interventions for select to authenticated using (org_id = public.current_org_id());
+create policy interv_insert on public.interventions for insert to authenticated with check (org_id = public.current_org_id());
+create policy interv_update on public.interventions for update to authenticated using (org_id = public.current_org_id()) with check (org_id = public.current_org_id());
+create policy interv_delete on public.interventions for delete to authenticated using (public.is_admin() and org_id = public.current_org_id());
+create trigger trg_interventions_updated before update on public.interventions for each row execute function public.set_updated_at();
+
+create table public.intervention_parts (
+  id uuid primary key default gen_random_uuid(),
+  intervention_id uuid not null references public.interventions(id) on delete cascade,
+  piece_id uuid references public.pieces(id) on delete set null,
+  ref text, name text,
+  qty integer not null default 1 check (qty > 0),
+  prix_unitaire numeric not null default 0,
+  created_at timestamptz not null default now(),
+  org_id uuid not null default public.current_org_id() references public.organizations(id)
+);
+alter table public.intervention_parts enable row level security;
+create policy iparts_all on public.intervention_parts for all to authenticated using (org_id = public.current_org_id()) with check (org_id = public.current_org_id());

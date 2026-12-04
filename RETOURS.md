@@ -21,7 +21,7 @@ Ils sont construits dans cet ordre, sur un socle commun.
 | 1 | Socle : permissions, réceptions (prix d'achat, BL), n° de ticket, journal de caisse, numérotation par type de document | **En ligne** depuis le 02/12/2026 (base depuis le 27/11/2026) |
 | 2 | Retours fournisseur | **En ligne** depuis le 02/12/2026 (base depuis le 27/11/2026) |
 | 3 | Retours client et garantie | **En ligne** depuis le 02/12/2026 |
-| 4 | Devis atelier, réservation, liste « à commander » | À faire |
+| 4 | Devis atelier, réservation, liste « à commander » | **En ligne** depuis le 04/12/2026 (voir §9) |
 | 5 | Rapprochement à la réception, avancement par rubrique, notifications client | À faire |
 
 ## 2. Mise en service
@@ -83,6 +83,26 @@ L'essai en ligne laisse en production la vente `T-2026-00009`, les retours `RC-2
 (annulé) et `RC-2026-00002`, et quatre lignes de caisse du 02/12/2026 (solde + 1,00 €).
 La pièce `AU0001` est de nouveau archivée, stock à zéro. Restent à essayer : le renvoi au
 fournisseur et le rebut depuis le tri, un compte vendeur, un compte magasinier.
+
+### Étape 4, devis atelier
+
+Même ordre que pour les étapes précédentes : la base d'abord, l'application ensuite.
+
+1. **Fait le 04/12/2026.** Migrations appliquées, dans l'ordre :
+   `supabase/migrations/20261202900003_atelier_enums.sql` puis
+   `supabase/migrations/20261202900004_atelier_devis.sql`. La base ne contenait aucun
+   chantier ni aucune facture : le changement de règle n'a touché aucune donnée.
+2. **Fait le 04/12/2026.** Branche fusionnée (demande de fusion n° 28), application
+   déployée par Vercel sur `stock.fissagroupe.fr`.
+3. **Reste à faire.** Essai depuis l'application en ligne : un devis, son acceptation avec
+   acompte, une pièce à commander, la pose, la fin du chantier, la facture, l'impression.
+
+Contrôles faits en production après application : empreinte des 27 fonctions identique à
+celle des fichiers testés ; aucune fonction de l'atelier exécutable par le rôle anonyme ;
+parcours complet (devis, écritures directes refusées, acceptation avec acompte, pièce à
+commander, réception, pose et annulation d'une pose, fin de chantier, trop-perçu refusé,
+règlement, facture, suppression refusée, appel sans session refusé) joué avec le compte
+administrateur dans une transaction annulée, sans aucune donnée laissée en base.
 
 ## 3. Socle
 
@@ -195,10 +215,15 @@ Ces points ont été tranchés pour avancer. Chacun se change sans reprise des d
    on exporte l'état mensuel.
 4. **Solde** : réservé à l'administrateur et aux responsables, pas aux magasiniers.
 
-Deux décisions restent ouvertes, elles concernent l'étape 4 :
+Décisions prises le 02/12/2026 pour l'étape 4 :
 
-5. **Réservation atelier** : abandonner la règle du 22/07/2026 (ajouter une pièce à un
-   chantier la décompte aussitôt) pour « réservé à la validation du devis, sorti à l'utilisation ».
+5. **Réservation atelier** : « réservée puis sortie ». La règle du 22/07/2026 (ajouter une
+   pièce à un chantier la décompte aussitôt) est abandonnée : la pièce est réservée quand
+   le client accepte le devis, sortie du stock quand elle est posée.
+5 bis. **Acompte** : facultatif. L'écran le propose à l'acceptation, sans l'imposer.
+
+Une décision reste ouverte, elle concerne l'étape 5 :
+
 6. **Notifications client** : e-mail seul au début, ou SMS dès le départ (coût par envoi).
 
 Choix de l'étape 3, à confirmer eux aussi :
@@ -211,6 +236,17 @@ Choix de l'étape 3, à confirmer eux aussi :
 10. **Garantie** : la pièce reprise est mise de côté par défaut, jamais remise en vente
     sans avoir été regardée.
 
+Choix de l'étape 4, à confirmer :
+
+11. **Qui gère l'atelier** : administrateur, magasinier et responsable font tout (devis,
+    acceptation, pose, encaissement, annulation). Rembourser un client est réservé à
+    l'administrateur et aux responsables. Supprimer un devis est réservé à l'administrateur.
+12. **Prix** : tout est saisi TTC, TVA à 20 %, pièces comme main d'œuvre. Le prix d'une
+    pièce se modifie sur le devis sans toucher au prix du stock.
+13. **Devis** : numéro `DEV-AAAA-NNNNN` attribué dès la création ; validité de 30 jours
+    imprimée sur le document, non contrôlée par l'application.
+14. **Fin de chantier** : refusée tant qu'une pièce reste à commander ou à recevoir.
+
 ## 6. Limites connues
 
 - Une annonce retirée parce que le stock est tombé à zéro n'est pas republiée si le
@@ -221,6 +257,7 @@ Choix de l'étape 3, à confirmer eux aussi :
   vérifiés dans l'application iOS.
 - Le nom du fournisseur et la référence fournisseur d'une pièce publiée restent lisibles
   par le rôle anonyme (colonnes de `pieces`). Le prix d'achat, lui, ne l'est pas.
+- Atelier : voir « Ce que l'étape ne fait pas » au §9.
 
 ## 7. Tests
 
@@ -248,6 +285,21 @@ node supabase/tests/retours-client.test.mjs
 
 Les écrans ont été parcourus dans un aperçu local à données factices (vendeur, responsable,
 administrateur ; ordinateur et téléphone). Ils n'ont pas encore servi sur des données réelles.
+
+`supabase/tests/atelier.test.mjs` rejoue en plus les deux migrations de l'étape 4 et déroule
+112 vérifications : devis en préparation (rien de bloqué), écritures directes refusées,
+acceptation avec acompte, pièces à commander, réception et réservation, pose et annulation
+d'une pose, changements de quantité, encaissements et remboursements, fin de chantier,
+facture, refus, annulation, réouverture, suppression, anciennes fonctions, droits.
+
+```
+node supabase/tests/atelier.test.mjs
+```
+
+Les écrans de l'atelier ont été parcourus dans le même aperçu local (administrateur ;
+ordinateur et téléphone) : tableau, acceptation d'un devis avec acompte, liste « à
+commander », fin de chantier. L'impression du devis, la facture et les comptes magasinier
+et responsable n'y ont pas été essayés.
 
 ## 8. Retours client et garantie (étape 3)
 
@@ -347,3 +399,101 @@ directement au fournisseur.
 - **Règles légales.** Durées de garantie, retour commercial, mentions à remettre au
   client : à valider avec le comptable ou un juriste avant d'afficher une politique de
   retour aux clients.
+
+## 9. Atelier : devis, réservation, à commander (étape 4)
+
+En ligne depuis le 04/12/2026 : voir « Mise en service ».
+Écran **Atelier** (`/planning`, espace MÉCANIQUE), ouvert à l'administrateur, aux
+magasiniers et aux responsables.
+
+### Le trajet d'un chantier
+
+| État | Ce que ça veut dire | Pièces |
+|---|---|---|
+| **Devis** | En attente de la réponse du client | Rien n'est bloqué |
+| **À faire** | Le client a accepté | Réservées, ou à commander |
+| **En cours** | Le véhicule est à l'atelier | Posées au fur et à mesure |
+| **Terminé** | À facturer, à encaisser | Toutes posées |
+| **Annulé** | Devis refusé ou chantier abandonné | Tout est libéré |
+
+1. **Nouveau devis** : client, téléphone, immatriculation, travaux demandés. Le numéro
+   `DEV-AAAA-NNNNN` est attribué aussitôt.
+2. **Lignes** : pièces du stock (recherche par référence, désignation, véhicule), pièces
+   **hors stock** à commander (désignation, référence et fournisseur libres), main d'œuvre
+   (libellé, heures ou forfait, prix). Le devis s'imprime, avec la mention « Bon pour accord ».
+3. **Le client accepte** : chaque pièce du stock est **réservée** dans la limite du stock.
+   Elle n'est plus vendable au comptoir ni en ligne, mais reste sur l'étagère. Ce que le
+   stock ne couvre pas part dans la liste **à commander**. Un acompte, facultatif, est
+   écrit dans la caisse.
+4. **Pose** : le mécanicien note la pièce comme posée. C'est là qu'elle quitte le stock.
+   Une pose saisie par erreur s'annule : la pièce redevient réservée.
+5. **Terminer** : refusé tant qu'une pièce reste à commander ou à recevoir. Les pièces
+   réservées mais pas notées posées sont, au choix, sorties du stock ou remises en vente.
+6. **Facture** : numéro `FACT-…` continu, reprend les pièces et la main d'œuvre du devis,
+   affiche l'acompte déjà versé et le reste à payer. Le solde s'encaisse depuis la fiche.
+
+Un devis **refusé** ou un chantier **annulé** (motif obligatoire) libère toutes les
+réservations. L'annulation est refusée si une pièce a déjà été posée. L'acompte reste dû
+au client : un responsable le rembourse depuis la fiche, la sortie est écrite en caisse.
+Un chantier annulé se **rouvre** en devis.
+
+### Liste « à commander »
+
+Onglet de l'écran Atelier, avec un compteur dans le menu. Elle regroupe par fournisseur
+ce qui manque aux chantiers acceptés.
+
+- **Commandée** : simple coche datée, pour savoir ce qui est déjà parti chez le fournisseur.
+- **Pièce du stock** : elle se réceptionne comme d'habitude sur sa fiche ; la liste propose
+  alors **Réserver**, qui la tient pour le chantier.
+- **Pièce hors stock** : **Reçue** la tient pour le chantier sans la faire entrer en stock.
+- **Copier la liste** : texte prêt à coller dans un message au fournisseur.
+
+### Stock
+
+- `pieces.qty` reste **ce qui est vendable**. Comptoir, boutique en ligne et retours
+  fournisseur n'ont rien changé.
+- `pieces.reserved` compte ce qui est tenu pour l'atelier. Sur l'étagère, il y a
+  `qty + reserved`. La fiche pièce affiche « n réservées pour l'atelier ».
+- Mouvements : `reservation-atelier` (vendable − n, réservé + n),
+  `reservation-atelier-annulee` (l'inverse), `sortie-chantier` à la pose (réservé − n),
+  `retour-chantier` quand une pose est annulée (réservé + n).
+
+### Argent
+
+- `interventions.paid_total` suit ce que le client a versé. Chaque mouvement est une
+  ligne de `cash_entries` reliée au chantier : `acompte` avant la fin, `reglement` après.
+  Un remboursement porte le même libellé, avec un montant négatif.
+- Un encaissement ne dépasse pas le reste à payer ; un remboursement ne dépasse pas ce
+  qui a été encaissé.
+
+### Données
+
+- `interventions` : `quote_number`, `labor` (lignes de main d'œuvre), `paid_total`,
+  `accepted_at/by`, `cancelled_at/by`, `cancel_reason` ; états `devis` et `annule` ajoutés.
+- `intervention_parts` : `qty_reserved`, `qty_used`, `supplier_id`, `ordered_at/by` ;
+  `piece_id` vide pour une pièce hors stock. À commander = `qty − qty_reserved − qty_used`.
+- `pieces.reserved`, `stock_movements.reserved_delta`, `cash_entries.intervention_id`.
+- Écritures par RPC uniquement : `intervention_part_add`, `_set_qty`, `_set_price`,
+  `_remove`, `_use`, `_receive`, `_order`, puis `intervention_reserve`, `_accept`, `_pay`,
+  `_close`, `_cancel`, `_reopen`. L'application n'écrit directement que les informations
+  du chantier, la main d'œuvre et le passage « à faire / en cours » ; un déclencheur
+  refuse le reste.
+- Suppression d'un chantier refusée s'il porte un paiement, une facture, ou une pièce
+  réservée ou posée.
+- Les anciennes fonctions `add_intervention_part`, `remove_intervention_part` et
+  `adjust_intervention_part` gardent leur nom et appliquent la nouvelle règle.
+
+### Ce que l'étape ne fait pas
+
+- **Bon de commande fournisseur.** La liste « à commander » aide à commander, elle
+  n'envoie rien et ne suit pas la livraison : c'est l'étape 5 (rapprochement à la réception).
+- **Annonce en ligne.** Une pièce réservée dont le vendable tombe à zéro n'est pas retirée
+  des canaux de vente : à retirer depuis la fiche pièce.
+- **Indicateurs de stock.** Valeur du stock, quantités et alertes de seuil comptent le
+  vendable seulement ; le réservé s'affiche à part sur la fiche pièce.
+- **Chiffre d'affaires.** L'historique compte une pose comme une vente de pièce ; une pose
+  annulée ne le corrige pas, et la main d'œuvre n'y figure pas. Le journal de caisse, lui,
+  est exact.
+- **Avoir.** Un chantier facturé puis remboursé ne produit pas d'avoir `AV-…`.
+- **Signature.** Le « Bon pour accord » se signe sur le papier imprimé, pas à l'écran.
+- **Planning daté et heuré.** Une date prévue par chantier, pas de calendrier.

@@ -8,6 +8,7 @@ import { usePublicationsStore } from '@/stores/publications'
 import { useLeadsStore } from '@/stores/leads'
 import { useSupplierReturnsStore } from '@/stores/supplierReturns'
 import { useCustomerReturnsStore } from '@/stores/customerReturns'
+import { usePlanningStore } from '@/stores/planning'
 import AppIcon from '@/components/ui/AppIcon.vue'
 import AppLogo from '@/components/ui/AppLogo.vue'
 
@@ -22,6 +23,10 @@ const pub = usePublicationsStore()
 const leads = useLeadsStore()
 const supplierReturns = useSupplierReturnsStore()
 const customerReturns = useCustomerReturnsStore()
+const planning = usePlanningStore()
+
+/** Pièces manquantes des chantiers acceptés, pas encore notées comme commandées. */
+const toOrderCount = computed(() => planning.toOrder.filter((t) => !t.part.orderedAt).reduce((a, t) => a + t.missing, 0))
 
 interface NavItem {
   to: string
@@ -41,7 +46,7 @@ const navItems = computed<NavItem[]>(() => [
   { to: '/disponibilite', label: 'Disponibilité', icon: 'search', show: auth.isAdmin || auth.hasPerm('vendeur'), mode: 'piece' },
   { to: '/scanner', label: 'Scanner', icon: 'scan', show: auth.isAdmin || auth.hasPerm('vendeur'), mode: 'piece' },
   { to: '/panier', label: 'Panier', icon: 'cart', show: auth.isAdmin || auth.hasPerm('vendeur'), mode: 'piece' },
-  { to: '/planning', label: 'Atelier', icon: 'wrench', show: auth.isAdmin || auth.hasPerm('magasinier'), mode: 'mecanique' },
+  { to: '/planning', label: 'Atelier', icon: 'wrench', show: auth.isAdmin || auth.hasPerm('magasinier') || auth.hasPerm('responsable'), mode: 'mecanique' },
   { to: '/history', label: 'Historique', icon: 'history', show: true, mode: 'both' },
   { to: '/reporting', label: 'Reporting', icon: 'chart', show: auth.isAdmin, mode: 'both' },
   { to: '/caisse', label: 'Caisse', icon: 'cash', show: auth.isAdmin, mode: 'both' },
@@ -122,6 +127,12 @@ function isActive(to: string) {
           class="text-[10px] font-bold rounded-full px-1.5 py-0.5"
           :class="isActive(item.to) ? 'bg-gray-900/15 text-gray-900' : 'bg-orange-500 text-white'"
         >{{ customerReturns.awaitingControl.length }}</span>
+        <span
+          v-else-if="item.to === '/planning' && toOrderCount > 0"
+          class="text-[10px] font-bold rounded-full px-1.5 py-0.5"
+          :class="isActive(item.to) ? 'bg-gray-900/15 text-gray-900' : 'bg-orange-500 text-white'"
+          title="Pièces à commander pour l'atelier"
+        >{{ toOrderCount }}</span>
       </router-link>
     </nav>
 

@@ -1,1029 +1,223 @@
 <script setup lang="ts">
-import { ref, computed } from 'vue'
-import { usePlanningStore } from '@/stores/planning'
-import { useStockStore } from '@/stores/stock'
+import { ref, reactive, computed } from 'vue'
+import { usePlanningStore, partMissing } from '@/stores/planning'
 import { useToast } from '@/composables/useToast'
-import { supabase } from '@/lib/supabase'
 import { sanitize } from '@/utils/security'
 import { formatPrice } from '@/utils/format'
 import BaseModal from '@/components/ui/BaseModal.vue'
-import type { Intervention, Piece } from '@/types'
+import AppIcon from '@/components/ui/AppIcon.vue'
+import InterventionModal from './InterventionModal.vue'
+import ToOrderList from './ToOrderList.vue'
+import type { Intervention } from '@/types'
 
+/**
+ * Atelier : un chantier commence par un devis, devient « à faire » quand le
+ * client accepte (ses pièces sont alors réservées), puis « en cours » et
+ * « terminé ». Ce qui manque au stock part dans l'onglet « à commander ».
+ */
 const planning = usePlanningStore()
-const stock = useStockStore()
 const { toast } = useToast()
 
-// ---------------------------------------------------------------------------
-// Create Modal
-// ---------------------------------------------------------------------------
+const tab = ref<'board' | 'order' | 'cancelled'>('board')
+
+// ---- Fiche d'un chantier
+const detailId = ref('')
+const detailPanel = ref<'' | 'close'>('')
+function openDetail(id: string | undefined, panel: '' | 'close' = '') {
+  if (!id) return
+  detailPanel.value = panel
+  detailId.value = id
+}
+
+// ---- Nouveau devis
 const showCreate = ref(false)
 const creating = ref(false)
-const newIntervention = ref(emptyForm())
-
-function emptyForm() {
-  return {
-    clientName: '',
-    clientPhone: '',
-    clientEmail: '',
-    vehicleMake: '',
-    vehicleModel: '',
-    vehiclePlate: '',
-    description: '',
-    notes: '',
-    dateScheduled: ''
-  }
-}
-
+const form = reactive({ clientName: '', clientPhone: '', clientEmail: '', vehicleMake: '', vehicleModel: '', vehiclePlate: '', description: '', dateScheduled: '' })
 function openCreate() {
-  newIntervention.value = emptyForm()
+  Object.assign(form, { clientName: '', clientPhone: '', clientEmail: '', vehicleMake: '', vehicleModel: '', vehiclePlate: '', description: '', dateScheduled: '' })
   showCreate.value = true
 }
-
 async function submitCreate() {
-  const f = newIntervention.value
-  if (!f.clientName || !f.clientPhone || !f.vehicleMake || !f.vehicleModel || !f.vehiclePlate || !f.description || !f.dateScheduled) {
-    toast('Veuillez remplir tous les champs obligatoires', true)
+  if (!form.clientName.trim() || !form.clientPhone.trim() || !form.vehiclePlate.trim() || !form.description.trim()) {
+    toast('Nom, téléphone, immatriculation et travaux demandés sont obligatoires', true)
     return
   }
   creating.value = true
   try {
-    const intervention: Omit<Intervention, '_id'> = {
-      clientName: sanitize(f.clientName.trim()),
-      clientPhone: sanitize(f.clientPhone.trim()),
-      clientEmail: sanitize(f.clientEmail.trim()),
-      vehicleMake: sanitize(f.vehicleMake.trim()),
-      vehicleModel: sanitize(f.vehicleModel.trim()),
-      vehiclePlate: sanitize(f.vehiclePlate.trim().toUpperCase()),
-      description: sanitize(f.description.trim()),
-      notes: sanitize(f.notes.trim()),
-      status: 'todo',
-      parts: [],
-      estimatedTotal: 0,
-      dateScheduled: f.dateScheduled,
-      dateCreated: new Date().toISOString(),
-      dateUpdated: new Date().toISOString()
-    }
-    await planning.addIntervention(intervention)
-    toast('Intervention créée')
+    const id = await planning.addIntervention({
+      clientName: sanitize(form.clientName.trim()),
+      clientPhone: sanitize(form.clientPhone.trim()),
+      clientEmail: sanitize(form.clientEmail.trim()),
+      vehicleMake: sanitize(form.vehicleMake.trim()),
+      vehicleModel: sanitize(form.vehicleModel.trim()),
+      vehiclePlate: sanitize(form.vehiclePlate.trim().toUpperCase()),
+      description: sanitize(form.description.trim()),
+      dateScheduled: form.dateScheduled,
+    })
     showCreate.value = false
-  } catch {
-    toast('Erreur lors de la création', true)
+    toast('Devis créé : ajoutez les pièces et la main d’œuvre')
+    openDetail(id)
+  } catch (e) {
+    toast(e instanceof Error ? e.message : 'Création impossible', true)
   } finally {
     creating.value = false
   }
 }
 
-// ---------------------------------------------------------------------------
-// Detail / Edit Modal
-// ---------------------------------------------------------------------------
-const showDetail = ref(false)
-const saving = ref(false)
-const editData = ref<Intervention | null>(null)
-const activeDetailTab = ref<'info' | 'parts' | 'history'>('info')
-const confirmDelete = ref(false)
-
-function openDetail(intervention: Intervention) {
-  editData.value = JSON.parse(JSON.stringify(intervention))
-  activeDetailTab.value = 'info'
-  confirmDelete.value = false
-  partSearch.value = ''
-  showDetail.value = true
-}
-
-/** Recharge la copie éditée depuis le store (après une opération sur les pièces). */
-function syncEditData() {
-  if (!editData.value?._id) return
-  const fresh = planning.interventions.find((i) => i._id === editData.value!._id)
-  if (fresh) editData.value = JSON.parse(JSON.stringify(fresh))
-}
-
-function errMsg(e: unknown): string {
-  const m = (e as { message?: string })?.message || ''
-  if (/stock insuffisant/i.test(m)) return m
-  return 'Erreur sur la pièce'
-}
-
-async function saveDetail() {
-  if (!editData.value?._id) return
-  saving.value = true
-  try {
-    const d = editData.value
-    // Les pièces sont gérées en direct (RPC : décompte/retour de stock) ; on ne
-    // renvoie que les informations du chantier.
-    const data: Partial<Intervention> = {
-      clientName: sanitize(d.clientName.trim()),
-      clientPhone: sanitize(d.clientPhone.trim()),
-      clientEmail: sanitize(d.clientEmail.trim()),
-      vehicleMake: sanitize(d.vehicleMake.trim()),
-      vehicleModel: sanitize(d.vehicleModel.trim()),
-      vehiclePlate: sanitize(d.vehiclePlate.trim().toUpperCase()),
-      description: sanitize(d.description.trim()),
-      notes: sanitize(d.notes.trim()),
-      dateScheduled: d.dateScheduled
-    }
-    await planning.updateIntervention(d._id!, data)
-    toast('Intervention mise à jour')
-    showDetail.value = false
-  } catch {
-    toast('Erreur lors de la sauvegarde', true)
-  } finally {
-    saving.value = false
-  }
-}
-
-async function deleteDetail() {
-  if (!editData.value?._id) return
-  try {
-    await planning.deleteIntervention(editData.value._id)
-    toast('Intervention supprimée')
-    showDetail.value = false
-  } catch {
-    toast('Erreur lors de la suppression', true)
-  }
-}
-
-// ---------------------------------------------------------------------------
-// Parts management within detail modal
-// ---------------------------------------------------------------------------
-const partSearch = ref('')
-
-const filteredParts = computed<Piece[]>(() => {
-  const q = partSearch.value.toLowerCase().trim()
-  if (!q) return []
-  return stock.activePieces
-    .filter(p => p.qty > 0 && (
-      p.ref.toLowerCase().includes(q) ||
-      p.name.toLowerCase().includes(q) ||
-      p.vehicle.toLowerCase().includes(q)
-    ))
-    .slice(0, 10)
-})
-
-// Ajout d'une pièce : décompte immédiat du stock via RPC (add_intervention_part).
-async function addPart(piece: Piece) {
-  if (!editData.value?._id) return
-  if (editData.value.parts.find(p => p.pieceId === piece._id)) {
-    toast('Pièce déjà ajoutée au chantier', true)
-    return
-  }
-  try {
-    await planning.addPart(editData.value._id, {
-      pieceId: piece._id!,
-      ref: piece.ref,
-      name: piece.name,
-      qty: 1,
-      prixUnitaire: piece.price
-    })
-    syncEditData()
-    partSearch.value = ''
-    toast('Pièce ajoutée — stock décompté')
-  } catch (e) {
-    toast(errMsg(e), true)
-  }
-}
-
-// Désistement : retrait de la pièce → retour au stock (remove_intervention_part).
-async function removePart(index: number) {
-  const part = editData.value?.parts[index]
-  if (!part?.id) return
-  try {
-    await planning.removePart(part.id)
-    syncEditData()
-    toast('Pièce retirée — retournée au stock')
-  } catch (e) {
-    toast(errMsg(e), true)
-  }
-}
-
-// Ajustement de quantité (+/-) → synchronise le stock (adjust_intervention_part).
-async function updatePartQty(index: number, qty: number) {
-  const part = editData.value?.parts[index]
-  if (!part?.id) return
-  if (qty < 1) {
-    await removePart(index)
-    return
-  }
-  const delta = qty - part.qty
-  if (delta === 0) return
-  try {
-    await planning.adjustPart(part.id, delta)
-    syncEditData()
-  } catch (e) {
-    toast(errMsg(e), true)
-  }
-}
-
-const partsTotal = computed(() => {
-  if (!editData.value) return 0
-  return editData.value.parts.reduce((sum, p) => sum + p.qty * p.prixUnitaire, 0)
-})
-
-// ---------------------------------------------------------------------------
-// Client history within detail modal
-// ---------------------------------------------------------------------------
-const clientHistory = computed<Intervention[]>(() => {
-  if (!editData.value?.clientPhone) return []
-  return planning.getClientHistory(editData.value.clientPhone)
-    .filter(i => i._id !== editData.value?._id)
-})
-
-// ---------------------------------------------------------------------------
-// Status transitions
-// ---------------------------------------------------------------------------
-async function moveToInProgress(intervention: Intervention) {
-  if (!intervention._id) return
-  try {
-    await planning.moveStatus(intervention._id, 'in_progress')
-    toast('Intervention en cours')
-  } catch {
-    toast('Erreur', true)
-  }
-}
-
-async function moveToTodo(intervention: Intervention) {
-  if (!intervention._id) return
-  try {
-    await planning.moveStatus(intervention._id, 'todo')
-    toast('Intervention remise à faire')
-  } catch {
-    toast('Erreur', true)
-  }
-}
-
-async function moveToDone(intervention: Intervention) {
-  if (!intervention._id) return
-  // Le stock est déjà décompté à l'ajout des pièces : la clôture ne fait que
-  // changer le statut (pas de double déduction).
-  try {
-    await planning.moveStatus(intervention._id, 'done')
-    toast('Intervention terminée')
-  } catch {
-    toast('Erreur lors de la clôture', true)
-  }
-}
-
-// ---------------------------------------------------------------------------
-// Column definitions
-// ---------------------------------------------------------------------------
+// ---- Tableau
+const DONE_SHOWN = 15
+const showAllDone = ref(false)
 const columns = computed(() => [
+  { key: 'devis', label: 'Devis', hint: 'En attente de la réponse du client', color: '#8b5cf6', badge: 'bg-violet-50 text-violet-700', items: planning.quotes, more: 0 },
+  { key: 'todo', label: 'À faire', hint: 'Devis accepté, pièces réservées', color: '#e6a817', badge: 'bg-amber-50 text-amber-700', items: planning.todo, more: 0 },
+  { key: 'in_progress', label: 'En cours', hint: 'Véhicule à l’atelier', color: '#58a6ff', badge: 'bg-blue-50 text-blue-700', items: planning.inProgress, more: 0 },
   {
-    key: 'todo',
-    label: 'À faire',
-    borderColor: '#e6a817',
-    badgeBg: 'bg-amber-50',
-    badgeText: 'text-amber-700',
-    items: planning.todo
+    key: 'done', label: 'Terminé', hint: 'À facturer ou à encaisser', color: '#3fb950', badge: 'bg-green-50 text-green-700',
+    items: showAllDone.value ? planning.done : planning.done.slice(0, DONE_SHOWN),
+    more: showAllDone.value ? 0 : Math.max(0, planning.done.length - DONE_SHOWN),
   },
-  {
-    key: 'in_progress',
-    label: 'En cours',
-    borderColor: '#58a6ff',
-    badgeBg: 'bg-blue-50',
-    badgeText: 'text-blue-700',
-    items: planning.inProgress
-  },
-  {
-    key: 'done',
-    label: 'Terminé',
-    borderColor: '#3fb950',
-    badgeBg: 'bg-green-50',
-    badgeText: 'text-green-700',
-    items: planning.done
-  }
 ])
 
-function formatScheduled(dateStr: string): string {
-  if (!dateStr) return '—'
-  const d = new Date(dateStr)
-  return d.toLocaleDateString('fr-FR', { day: '2-digit', month: 'short', year: 'numeric' })
+const toOrderCount = computed(() => planning.toOrder.filter((t) => !t.part.orderedAt).reduce((a, t) => a + t.missing, 0))
+const waitingCount = computed(() => planning.toOrder.reduce((a, t) => a + t.missing, 0))
+
+function missingOf(i: Intervention): number {
+  return i.status === 'todo' || i.status === 'in_progress' ? i.parts.reduce((a, p) => a + partMissing(p), 0) : 0
+}
+function dueOf(i: Intervention): number {
+  return Math.round((i.estimatedTotal - (i.paidTotal ?? 0)) * 100) / 100
+}
+function day(iso: string | undefined) {
+  return iso ? new Date(iso).toLocaleDateString('fr-FR', { day: '2-digit', month: 'short' }) : ''
+}
+function truncate(s: string, n: number) {
+  return s.length > n ? s.slice(0, n).trimEnd() + '…' : s
 }
 
-function truncate(str: string, len: number): string {
-  if (!str) return ''
-  return str.length > len ? str.substring(0, len) + '...' : str
-}
-
-// ---------------------------------------------------------------------------
-// Invoice generation
-// ---------------------------------------------------------------------------
-interface InvoiceResult {
-  id: string
-  number: string
-  date_issued: string
-  total_ht: number
-  total_tva: number
-  total_ttc: number
-  existing: boolean
-}
-
-async function generateInvoice(intervention: Intervention) {
-  if (!intervention._id) return
-  // La facture est créée en base (table invoices) avec un numéro
-  // séquentiel par organisation ; ce même appel la retourne si elle
-  // existe déjà (réimpression, pas de doublon de numérotation).
-  let inv: InvoiceResult
+async function move(i: Intervention, status: 'todo' | 'in_progress', msg: string) {
+  if (!i._id) return
   try {
-    const { data, error } = await supabase.rpc('create_invoice_for_intervention', {
-      p_intervention: intervention._id
-    })
-    if (error) throw error
-    inv = data as unknown as InvoiceResult
+    await planning.moveStatus(i._id, status)
+    toast(msg)
   } catch (e) {
-    toast('Erreur facture : ' + (e instanceof Error ? e.message : String(e)), true)
-    return
+    toast(e instanceof Error ? e.message : 'Changement impossible', true)
   }
-  if (inv.existing) toast('Facture déjà émise — réimpression de ' + inv.number)
-
-  const num = inv.number
-  const dateStr = new Date(inv.date_issued).toLocaleDateString('fr-FR')
-  const parts = intervention.parts || []
-  const totalHT = Number(inv.total_ht)
-  const totalTVA = Number(inv.total_tva)
-  const totalTTC = Number(inv.total_ttc)
-
-  const win = window.open('', '_blank', 'width=800,height=900')
-  if (!win) { toast('Popup bloquée — autorisez les popups', true); return }
-
-  win.document.write(`<!DOCTYPE html><html lang="fr"><head><meta charset="UTF-8"><title>Facture ${num}</title>
-<style>
-*{margin:0;padding:0;box-sizing:border-box}
-body{font-family:'Segoe UI',system-ui,sans-serif;font-size:13px;color:#1a1a1a;padding:40px;max-width:800px;margin:0 auto}
-.header{display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:30px;padding-bottom:20px;border-bottom:3px solid #e6a817}
-.brand{font-size:22px;font-weight:800;color:#e6a817;font-family:'Courier New',monospace}
-.brand span{color:#3fb950}
-.brand-sub{font-size:10px;color:#666;margin-top:2px;text-transform:uppercase;letter-spacing:2px}
-.invoice-info{text-align:right}
-.invoice-num{font-size:18px;font-weight:700;color:#333}
-.invoice-date{font-size:12px;color:#666;margin-top:4px}
-.parties{display:flex;justify-content:space-between;margin-bottom:30px;gap:40px}
-.party{flex:1}
-.party-title{font-size:10px;text-transform:uppercase;letter-spacing:2px;color:#e6a817;font-weight:700;margin-bottom:8px;font-family:'Courier New',monospace}
-.party-name{font-size:15px;font-weight:700;margin-bottom:4px}
-.party-detail{font-size:12px;color:#555;line-height:1.6}
-.vehicle-box{background:#f8f8f8;border:1px solid #e0e0e0;border-radius:6px;padding:12px;margin-bottom:24px}
-.vehicle-title{font-size:10px;text-transform:uppercase;letter-spacing:2px;color:#e6a817;font-weight:700;margin-bottom:6px;font-family:'Courier New',monospace}
-.vehicle-detail{font-size:13px;color:#333}
-.vehicle-plate{display:inline-block;background:#e6a817;color:#000;font-weight:800;font-family:'Courier New',monospace;padding:2px 10px;border-radius:4px;font-size:13px;margin-left:8px}
-table{width:100%;border-collapse:collapse;margin-bottom:20px}
-thead th{background:#161b22;color:#e6edf3;padding:10px 12px;font-size:11px;text-transform:uppercase;letter-spacing:1px;text-align:left;font-family:'Courier New',monospace}
-tbody td{padding:10px 12px;border-bottom:1px solid #e8e8e8;font-size:12px}
-tbody tr:nth-child(even){background:#fafafa}
-.ref-cell{font-family:'Courier New',monospace;font-weight:700;color:#e6a817;font-size:11px}
-.qty-cell{text-align:center;font-family:'Courier New',monospace;font-weight:600}
-.price-cell{text-align:right;font-family:'Courier New',monospace}
-.total-row{border-top:2px solid #161b22}
-.total-row td{padding:14px 12px;font-size:14px;font-weight:800}
-.total-label{text-align:right;font-family:'Courier New',monospace;text-transform:uppercase;letter-spacing:1px}
-.total-val{text-align:right;font-family:'Courier New',monospace;color:#3fb950;font-size:16px}
-.desc-box{background:#f8f8f8;border:1px solid #e0e0e0;border-radius:6px;padding:12px;margin-bottom:24px}
-.desc-title{font-size:10px;text-transform:uppercase;letter-spacing:2px;color:#e6a817;font-weight:700;margin-bottom:6px;font-family:'Courier New',monospace}
-.desc-text{font-size:12px;color:#555;line-height:1.5}
-.footer{margin-top:40px;padding-top:16px;border-top:1px solid #ddd;text-align:center;font-size:10px;color:#999}
-.no-parts{padding:20px;text-align:center;color:#999;font-style:italic}
-@media print{body{padding:20px}button{display:none!important}}
-.print-btn{display:block;margin:30px auto 0;background:#e6a817;color:#000;border:none;font-size:13px;font-weight:700;padding:10px 30px;border-radius:6px;cursor:pointer;font-family:'Courier New',monospace}
-.print-btn:hover{background:#d49b15}
-</style></head><body>
-<div class="header">
-  <div>
-    <div class="brand">FISSA <span>PIECE</span> AUTO</div>
-    <div class="brand-sub">Pièces automobiles d'occasion</div>
-  </div>
-  <div class="invoice-info">
-    <div class="invoice-num">${num}</div>
-    <div class="invoice-date">Date : ${dateStr}</div>
-  </div>
-</div>
-
-<div class="parties">
-  <div class="party">
-    <div class="party-title">Client</div>
-    <div class="party-name">${intervention.clientName}</div>
-    <div class="party-detail">
-      ${intervention.clientPhone ? '📞 ' + intervention.clientPhone + '<br>' : ''}
-      ${intervention.clientEmail ? '✉ ' + intervention.clientEmail : ''}
-    </div>
-  </div>
-  <div class="party" style="text-align:right">
-    <div class="party-title">Intervention</div>
-    <div class="party-detail">
-      Prévu le : ${intervention.dateScheduled ? new Date(intervention.dateScheduled).toLocaleDateString('fr-FR') : '—'}<br>
-      ${intervention.dateDone ? 'Terminé le : ' + new Date(intervention.dateDone).toLocaleDateString('fr-FR') : ''}
-    </div>
-  </div>
-</div>
-
-<div class="vehicle-box">
-  <div class="vehicle-title">Véhicule</div>
-  <div class="vehicle-detail">
-    ${intervention.vehicleMake} ${intervention.vehicleModel}
-    <span class="vehicle-plate">${intervention.vehiclePlate}</span>
-  </div>
-</div>
-
-${intervention.description ? `<div class="desc-box"><div class="desc-title">Description des travaux</div><div class="desc-text">${intervention.description}</div></div>` : ''}
-
-<table>
-  <thead><tr><th>Réf</th><th>Désignation</th><th style="text-align:center">Qté</th><th style="text-align:right">Prix unit.</th><th style="text-align:right">Total</th></tr></thead>
-  <tbody>
-    ${parts.length ? parts.map(p => `<tr>
-      <td class="ref-cell">${p.ref}</td>
-      <td>${p.name}</td>
-      <td class="qty-cell">${p.qty}</td>
-      <td class="price-cell">${p.prixUnitaire.toFixed(2)} €</td>
-      <td class="price-cell">${(p.qty * p.prixUnitaire).toFixed(2)} €</td>
-    </tr>`).join('') : '<tr><td colspan="5" class="no-parts">Aucune pièce facturée</td></tr>'}
-  </tbody>
-  <tr>
-    <td colspan="4" class="total-label" style="text-align:right;font-family:'Courier New',monospace">Total HT</td>
-    <td class="price-cell">${totalHT.toFixed(2)} €</td>
-  </tr>
-  <tr>
-    <td colspan="4" class="total-label" style="text-align:right;font-family:'Courier New',monospace">TVA 20 %</td>
-    <td class="price-cell">${totalTVA.toFixed(2)} €</td>
-  </tr>
-  <tr class="total-row">
-    <td colspan="4" class="total-label">Total TTC</td>
-    <td class="total-val">${totalTTC.toFixed(2)} €</td>
-  </tr>
-</table>
-
-${intervention.notes ? `<div class="desc-box"><div class="desc-title">Notes</div><div class="desc-text">${intervention.notes}</div></div>` : ''}
-
-<div class="footer">
-  FISSA PIECE AUTO — Facture ${num} — Émise le ${dateStr}<br>
-  TVA au taux normal de 20 % incluse. Paiement à réception — pénalités de retard : 3 × le taux d'intérêt légal ;
-  indemnité forfaitaire de recouvrement : 40 € (art. L441-10 C. com.).<br>
-  Pièces d'occasion : garantie légale de conformité de 12 mois (art. L217-3 s. C. conso.).<br>
-  Merci de votre confiance
-</div>
-
-<button class="print-btn" onclick="window.print()">🖨 Imprimer / PDF</button>
-</body></html>`)
-  win.document.close()
 }
 </script>
 
 <template>
   <div class="space-y-4">
-    <!-- Header -->
+    <!-- En-tête -->
     <div class="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
       <div>
-        <div class="page-title text-xl">
-          Planning Atelier
-        </div>
+        <div class="page-title text-xl">Atelier</div>
         <div class="text-gray-500 text-xs mt-1">
-          {{ planning.todo.length + planning.inProgress.length }} intervention(s) en attente
+          {{ planning.quotes.length }} devis en attente · {{ planning.todo.length + planning.inProgress.length }} chantier{{ planning.todo.length + planning.inProgress.length > 1 ? 's' : '' }} à réaliser
         </div>
       </div>
-      <button
-        @click="openCreate"
-        class="flex items-center gap-2 btn btn-primary"
-      >
-        <span class="text-base leading-none">+</span>
-        Nouvelle intervention
+      <button type="button" class="btn btn-primary" @click="openCreate"><AppIcon name="plus" class="w-4 h-4" /> Nouveau devis</button>
+    </div>
+
+    <!-- Onglets -->
+    <div class="flex gap-1 border-b border-gray-200">
+      <button type="button" class="text-xs px-3 py-2 -mb-px border-b-2 transition-colors cursor-pointer bg-transparent" :class="tab === 'board' ? 'border-brand text-amber-600 font-semibold' : 'border-transparent text-gray-500 hover:text-gray-900'" @click="tab = 'board'">Chantiers</button>
+      <button type="button" class="text-xs px-3 py-2 -mb-px border-b-2 transition-colors cursor-pointer bg-transparent flex items-center gap-1.5" :class="tab === 'order' ? 'border-brand text-amber-600 font-semibold' : 'border-transparent text-gray-500 hover:text-gray-900'" @click="tab = 'order'">
+        À commander
+        <span v-if="waitingCount" class="text-[10px] font-bold rounded-full px-1.5 py-0.5" :class="toOrderCount ? 'bg-orange-500 text-white' : 'bg-violet-100 text-violet-700'">{{ toOrderCount || waitingCount }}</span>
+      </button>
+      <button v-if="planning.cancelled.length" type="button" class="text-xs px-3 py-2 -mb-px border-b-2 transition-colors cursor-pointer bg-transparent" :class="tab === 'cancelled' ? 'border-brand text-amber-600 font-semibold' : 'border-transparent text-gray-500 hover:text-gray-900'" @click="tab = 'cancelled'">Refusés et annulés ({{ planning.cancelled.length }})</button>
+    </div>
+
+    <div v-if="planning.loading" class="text-center py-12 text-gray-500 text-sm">Chargement de l'atelier…</div>
+
+    <!-- ============ Tableau des chantiers ============ -->
+    <div v-else-if="tab === 'board'" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4">
+      <div v-for="col in columns" :key="col.key" class="card overflow-hidden flex flex-col">
+        <div class="px-4 py-3 border-b border-gray-200" :style="{ borderTopWidth: '3px', borderTopStyle: 'solid', borderTopColor: col.color }">
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-bold text-gray-900 uppercase tracking-wider">{{ col.label }}</span>
+            <span class="text-[10px] font-bold px-2 py-0.5 rounded-full" :class="col.badge">{{ col.items.length + col.more }}</span>
+          </div>
+          <div class="text-[11px] text-gray-500 mt-0.5">{{ col.hint }}</div>
+        </div>
+
+        <div class="p-3 space-y-2.5 flex-1 overflow-y-auto max-h-[calc(100vh-290px)]">
+          <div v-if="!col.items.length" class="text-center py-8 text-gray-500 text-xs">{{ col.key === 'devis' ? 'Aucun devis en attente' : 'Aucun chantier' }}</div>
+
+          <div v-for="item in col.items" :key="item._id" class="bg-white hover:bg-gray-50 border border-gray-200 hover:border-gray-300 rounded-lg shadow-sm p-3 cursor-pointer transition-colors" role="button" tabindex="0" @click="openDetail(item._id)" @keydown.enter="openDetail(item._id)">
+            <div class="flex items-start justify-between mb-1">
+              <span class="text-gray-900 text-sm font-semibold truncate flex-1">{{ item.clientName }}</span>
+              <span v-if="item.vehiclePlate" class="badge-ref ml-2 shrink-0">{{ item.vehiclePlate }}</span>
+            </div>
+            <div v-if="item.vehicleMake || item.vehicleModel" class="text-gray-500 text-xs mb-1">{{ item.vehicleMake }} {{ item.vehicleModel }}</div>
+            <div class="text-gray-900 text-xs leading-relaxed mb-2">{{ truncate(item.description, 80) }}</div>
+
+            <div class="flex flex-wrap items-center gap-1.5 mb-2">
+              <span v-if="missingOf(item)" class="badge badge-orange">{{ missingOf(item) }} à commander</span>
+              <span v-if="item.status === 'done' && dueOf(item) > 0" class="badge badge-orange">Reste {{ formatPrice(dueOf(item)) }}</span>
+              <span v-else-if="item.status === 'done' && item.estimatedTotal > 0" class="badge badge-green">Réglé</span>
+              <span v-else-if="item.paidTotal" class="badge badge-green">Acompte {{ formatPrice(item.paidTotal) }}</span>
+              <span v-if="item.status === 'done' && item.invoiceId" class="badge badge-gray">Facturé</span>
+            </div>
+
+            <div class="flex items-center justify-between text-[11px] text-gray-500">
+              <span>{{ item.quoteNumber }}<template v-if="item.dateScheduled"> · {{ day(item.dateScheduled) }}</template></span>
+              <span class="text-gray-900 font-semibold">{{ formatPrice(item.estimatedTotal) }}</span>
+            </div>
+
+            <div v-if="item.status === 'todo' || item.status === 'in_progress'" class="flex gap-1.5 mt-2.5 pt-2 border-t border-gray-200" @click.stop>
+              <button v-if="item.status === 'todo'" type="button" class="flex-1 text-[11px] font-semibold text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded px-2 py-1 transition-colors cursor-pointer" @click="move(item, 'in_progress', 'Chantier en cours')">Démarrer</button>
+              <template v-else>
+                <button type="button" class="flex-1 text-[11px] font-semibold text-gray-700 bg-gray-50 hover:bg-gray-100 border border-gray-200 rounded px-2 py-1 transition-colors cursor-pointer" @click="move(item, 'todo', 'Chantier remis à faire')">Remettre à faire</button>
+                <button type="button" class="flex-1 text-[11px] font-semibold text-green-700 bg-green-50 hover:bg-green-100 border border-green-200 rounded px-2 py-1 transition-colors cursor-pointer" @click="openDetail(item._id, 'close')">Terminer</button>
+              </template>
+            </div>
+          </div>
+
+          <button v-if="col.more" type="button" class="w-full text-[11px] text-gray-500 hover:text-gray-900 underline py-1" @click="showAllDone = true">Voir les {{ col.more }} plus anciens</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ============ À commander ============ -->
+    <ToOrderList v-else-if="tab === 'order'" @open="openDetail($event)" />
+
+    <!-- ============ Refusés et annulés ============ -->
+    <div v-else class="card divide-y divide-gray-100">
+      <div v-if="!planning.cancelled.length" class="p-8 text-center text-gray-500 text-xs">Aucun devis refusé ni chantier annulé.</div>
+      <button v-for="item in planning.cancelled" :key="item._id" type="button" class="w-full text-left px-4 py-3 hover:bg-gray-50 flex flex-wrap items-center gap-x-3 gap-y-1" @click="openDetail(item._id)">
+        <span class="badge-ref shrink-0">{{ item.quoteNumber }}</span>
+        <span class="text-[13px] font-semibold text-gray-900">{{ item.clientName }}</span>
+        <span class="text-[12px] text-gray-500">{{ item.vehicleMake }} {{ item.vehicleModel }} {{ item.vehiclePlate }}</span>
+        <span class="text-[12px] text-gray-500 flex-1 basis-40 truncate">{{ day(item.cancelledAt) }} : {{ item.cancelReason || 'sans motif' }}</span>
+        <span v-if="item.paidTotal" class="badge badge-orange shrink-0">{{ formatPrice(item.paidTotal) }} à rembourser</span>
+        <span class="text-[13px] font-semibold text-gray-900 shrink-0">{{ formatPrice(item.estimatedTotal) }}</span>
       </button>
     </div>
 
-    <!-- Loading -->
-    <div v-if="planning.loading" class="text-center py-12 text-gray-500 text-sm">
-      Chargement du planning...
-    </div>
-
-    <!-- Kanban Board -->
-    <div v-else class="grid grid-cols-1 lg:grid-cols-3 gap-4">
-      <div
-        v-for="col in columns"
-        :key="col.key"
-        class="card overflow-hidden flex flex-col"
-      >
-        <!-- Column Header -->
-        <div
-          class="px-4 py-3 border-b border-gray-200 flex items-center justify-between"
-          :style="{ borderTopWidth: '3px', borderTopStyle: 'solid', borderTopColor: col.borderColor }"
-        >
-          <span class="text-xs font-bold text-gray-900 uppercase tracking-wider">
-            {{ col.label }}
-          </span>
-          <span
-            class="text-[10px] font-bold px-2 py-0.5 rounded-full"
-            :class="[col.badgeBg, col.badgeText]"
-          >
-            {{ col.items.length }}
-          </span>
-        </div>
-
-        <!-- Cards container -->
-        <div class="p-3 space-y-2.5 flex-1 overflow-y-auto max-h-[calc(100vh-220px)]">
-          <div v-if="!col.items.length" class="text-center py-8 text-gray-500 text-xs">
-            Aucune intervention
-          </div>
-
-          <!-- Intervention Card -->
-          <div
-            v-for="item in col.items"
-            :key="item._id"
-            @click="openDetail(item)"
-            class="bg-white hover:bg-gray-50 border border-gray-200 hover:border-gray-300 rounded-lg shadow-sm p-3 cursor-pointer transition-colors group"
-          >
-            <!-- Card Header -->
-            <div class="flex items-start justify-between mb-1.5">
-              <span class="text-gray-900 text-sm font-semibold truncate flex-1">
-                {{ item.clientName }}
-              </span>
-              <span class="badge-ref ml-2 shrink-0">
-                {{ item.vehiclePlate }}
-              </span>
-            </div>
-
-            <!-- Vehicle -->
-            <div class="text-gray-500 text-xs mb-1.5">
-              {{ item.vehicleMake }} {{ item.vehicleModel }}
-            </div>
-
-            <!-- Description -->
-            <div class="text-gray-900 text-xs leading-relaxed mb-2">
-              {{ truncate(item.description, 80) }}
-            </div>
-
-            <!-- Meta row -->
-            <div class="flex items-center justify-between text-[10px] text-gray-500">
-              <div class="flex items-center gap-3">
-                <!-- Date -->
-                <span class="" :title="item.dateScheduled">
-                  {{ formatScheduled(item.dateScheduled) }}
-                </span>
-                <!-- Parts count -->
-                <span v-if="item.parts.length" class="">
-                  {{ item.parts.length }}
-                </span>
-              </div>
-              <!-- Total -->
-              <span v-if="item.estimatedTotal" class="text-green-600 font-semibold">
-                {{ formatPrice(item.estimatedTotal) }}
-              </span>
-            </div>
-
-            <!-- Action buttons -->
-            <div
-              class="flex gap-1.5 mt-2.5 pt-2 border-t border-gray-200"
-              @click.stop
-            >
-              <!-- Move to In Progress (from todo) -->
-              <button
-                v-if="item.status === 'todo'"
-                @click="moveToInProgress(item)"
-                class="flex-1 text-[10px] font-semibold text-blue-600 bg-blue-50 hover:bg-blue-50 border border-blue-200 rounded px-2 py-1 transition-colors cursor-pointer"
-                title="Démarrer"
-              >
-                → En cours
-              </button>
-
-              <!-- Move back to todo (from in_progress) -->
-              <button
-                v-if="item.status === 'in_progress'"
-                @click="moveToTodo(item)"
-                class="flex-1 text-[10px] font-semibold text-amber-600 bg-amber-50 hover:bg-brand/20 border border-brand/20 rounded px-2 py-1 transition-colors cursor-pointer"
-                title="Remettre à faire"
-              >
-                ← Retour
-              </button>
-
-              <!-- Move to Done (from in_progress) -->
-              <button
-                v-if="item.status === 'in_progress'"
-                @click="moveToDone(item)"
-                class="flex-1 text-[10px] font-semibold text-green-600 bg-green-50 hover:bg-green-50 border border-green-200 rounded px-2 py-1 transition-colors cursor-pointer"
-                title="Terminer"
-              >
-                → Terminé
-              </button>
-
-              <!-- Move back to in_progress (from done) -->
-              <button
-                v-if="item.status === 'done'"
-                @click="moveToInProgress(item)"
-                class="flex-1 text-[10px] font-semibold text-blue-600 bg-blue-50 hover:bg-blue-50 border border-blue-200 rounded px-2 py-1 transition-colors cursor-pointer"
-                title="Remettre en cours"
-              >
-                ← Retour
-              </button>
-            </div>
-          </div>
-        </div>
-      </div>
-    </div>
-
-    <!-- ================================================================= -->
-    <!-- Create Modal                                                      -->
-    <!-- ================================================================= -->
-    <BaseModal title="Nouvelle intervention" :open="showCreate" max-width="560px" @close="showCreate = false">
-      <form @submit.prevent="submitCreate" class="space-y-3">
-        <!-- Client -->
-        <div class="text-[12px] font-semibold text-gray-700 mb-1">Client</div>
+    <!-- ============ Nouveau devis ============ -->
+    <BaseModal title="Nouveau devis" :open="showCreate" max-width="560px" @close="showCreate = false">
+      <form class="space-y-3" @submit.prevent="submitCreate">
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-          <input
-            v-model="newIntervention.clientName"
-            type="text"
-            placeholder="Nom *"
-            class="input"
-          />
-          <input
-            v-model="newIntervention.clientPhone"
-            type="tel"
-            placeholder="Téléphone *"
-            class="input placeholder:text-gray-500 focus:outline-none focus:border-brand transition-colors"
-          />
+          <label class="block"><span class="text-[11px] text-gray-500 mb-0.5 block">Nom du client *</span><input v-model="form.clientName" type="text" class="input" maxlength="80" autocomplete="off"></label>
+          <label class="block"><span class="text-[11px] text-gray-500 mb-0.5 block">Téléphone *</span><input v-model="form.clientPhone" type="tel" class="input" maxlength="30" autocomplete="off"></label>
         </div>
-        <input
-          v-model="newIntervention.clientEmail"
-          type="email"
-          placeholder="Email"
-          class="input"
-        />
-
-        <!-- Vehicle -->
-        <div class="text-[12px] font-semibold text-gray-700 mb-1 mt-3">Véhicule</div>
+        <label class="block"><span class="text-[11px] text-gray-500 mb-0.5 block">E-mail</span><input v-model="form.clientEmail" type="email" class="input" maxlength="120" autocomplete="off"></label>
         <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-          <input
-            v-model="newIntervention.vehicleMake"
-            type="text"
-            placeholder="Marque *"
-            class="input"
-          />
-          <input
-            v-model="newIntervention.vehicleModel"
-            type="text"
-            placeholder="Modèle *"
-            class="input"
-          />
-          <input
-            v-model="newIntervention.vehiclePlate"
-            type="text"
-            placeholder="Immatriculation *"
-            class="input uppercase placeholder:text-gray-500 focus:outline-none focus:border-brand transition-colors"
-          />
+          <label class="block"><span class="text-[11px] text-gray-500 mb-0.5 block">Marque</span><input v-model="form.vehicleMake" type="text" class="input" maxlength="40"></label>
+          <label class="block"><span class="text-[11px] text-gray-500 mb-0.5 block">Modèle</span><input v-model="form.vehicleModel" type="text" class="input" maxlength="60"></label>
+          <label class="block"><span class="text-[11px] text-gray-500 mb-0.5 block">Immatriculation *</span><input v-model="form.vehiclePlate" type="text" class="input uppercase" maxlength="15"></label>
         </div>
-
-        <!-- Details -->
-        <div class="text-[12px] font-semibold text-gray-700 mb-1 mt-3">Détails</div>
-        <textarea
-          v-model="newIntervention.description"
-          rows="3"
-          placeholder="Description des travaux *"
-          class="input resize-none"
-        />
-        <textarea
-          v-model="newIntervention.notes"
-          rows="2"
-          placeholder="Notes internes"
-          class="input resize-none"
-        />
-        <input
-          v-model="newIntervention.dateScheduled"
-          type="date"
-          class="input focus:outline-none focus:border-brand transition-colors"
-        />
-
-        <!-- Submit -->
-        <div class="flex justify-end gap-2 pt-2">
-          <button
-            type="button"
-            @click="showCreate = false"
-            class="text-xs text-gray-500 hover:text-gray-900 px-4 py-2 rounded-lg border border-gray-200 hover:border-gray-300 transition-colors cursor-pointer bg-transparent"
-          >
-            Annuler
-          </button>
-          <button
-            type="submit"
-            :disabled="creating"
-            class="text-xs font-bold text-gray-900 bg-brand hover:bg-brand-dark disabled:opacity-50 px-4 py-2 rounded-lg transition-colors cursor-pointer"
-          >
-            {{ creating ? 'Création...' : 'Créer' }}
-          </button>
+        <label class="block"><span class="text-[11px] text-gray-500 mb-0.5 block">Travaux demandés *</span><textarea v-model="form.description" rows="3" class="input resize-none" maxlength="500" placeholder="Ex. : remplacement de l'alternateur" /></label>
+        <label class="block"><span class="text-[11px] text-gray-500 mb-0.5 block">Date prévue (facultative)</span><input v-model="form.dateScheduled" type="date" class="input"></label>
+        <p class="text-[11px] text-gray-500">Le devis ne bloque aucune pièce tant que le client ne l'a pas accepté.</p>
+        <div class="flex justify-end gap-2">
+          <button type="button" class="btn btn-secondary" @click="showCreate = false">Fermer</button>
+          <button type="submit" class="btn btn-primary" :disabled="creating">{{ creating ? 'Création…' : 'Créer le devis' }}</button>
         </div>
       </form>
     </BaseModal>
 
-    <!-- ================================================================= -->
-    <!-- Detail / Edit Modal                                               -->
-    <!-- ================================================================= -->
-    <BaseModal
-      :title="editData ? editData.clientName + ' — ' + editData.vehiclePlate : ''"
-      :open="showDetail"
-      max-width="720px"
-      @close="showDetail = false"
-    >
-      <template v-if="editData">
-        <!-- Tabs -->
-        <div class="flex gap-1 mb-4 border-b border-gray-200">
-          <button
-            v-for="tab in ([
-              { key: 'info', label: 'Informations' },
-              { key: 'parts', label: 'Pièces (' + editData.parts.length + ')' },
-              { key: 'history', label: 'Historique client' }
-            ] as const)"
-            :key="tab.key"
-            @click="activeDetailTab = tab.key"
-            class="text-xs px-3 py-2 -mb-px border-b-2 transition-colors cursor-pointer bg-transparent"
-            :class="activeDetailTab === tab.key
- ? 'border-brand text-amber-600'
-              : 'border-transparent text-gray-500 hover:text-gray-900'"
-          >
-            {{ tab.label }}
-          </button>
-        </div>
-
-        <!-- Tab: Info -->
-        <div v-if="activeDetailTab === 'info'" class="space-y-3">
-          <!-- Status badge -->
-          <div class="flex items-center gap-2 mb-2">
-            <span class="text-[10px] uppercase tracking-wider text-gray-500">Statut :</span>
-            <span
-              class="text-[10px] font-bold px-2 py-0.5 rounded-full"
-              :class="{
- 'bg-amber-50 text-amber-600': editData.status === 'todo',
-                'bg-blue-50 text-blue-600': editData.status === 'in_progress',
-                'bg-green-50 text-green-600': editData.status === 'done'
-              }"
-            >
-              {{ editData.status === 'todo' ? 'À faire' : editData.status === 'in_progress' ? 'En cours' : 'Terminé' }}
-            </span>
-          </div>
-
-          <!-- Client fields -->
-          <div class="text-[12px] font-semibold text-gray-700">Client</div>
-          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-            <div>
-              <label class="text-[10px] text-gray-500 mb-0.5 block">Nom</label>
-              <input
-                v-model="editData.clientName"
-                type="text"
-                class="input"
-              />
-            </div>
-            <div>
-              <label class="text-[10px] text-gray-500 mb-0.5 block">Téléphone</label>
-              <input
-                v-model="editData.clientPhone"
-                type="tel"
-                class="input focus:outline-none focus:border-brand transition-colors"
-              />
-            </div>
-          </div>
-          <div>
-            <label class="text-[10px] text-gray-500 mb-0.5 block">Email</label>
-            <input
-              v-model="editData.clientEmail"
-              type="email"
-              class="input"
-            />
-          </div>
-
-          <!-- Vehicle fields -->
-          <div class="text-[12px] font-semibold text-gray-700 mt-3">Véhicule</div>
-          <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-            <div>
-              <label class="text-[10px] text-gray-500 mb-0.5 block">Marque</label>
-              <input
-                v-model="editData.vehicleMake"
-                type="text"
-                class="input"
-              />
-            </div>
-            <div>
-              <label class="text-[10px] text-gray-500 mb-0.5 block">Modèle</label>
-              <input
-                v-model="editData.vehicleModel"
-                type="text"
-                class="input"
-              />
-            </div>
-            <div>
-              <label class="text-[10px] text-gray-500 mb-0.5 block">Immatriculation</label>
-              <input
-                v-model="editData.vehiclePlate"
-                type="text"
-                class="input uppercase focus:outline-none focus:border-brand transition-colors"
-              />
-            </div>
-          </div>
-
-          <!-- Work details -->
-          <div class="text-[12px] font-semibold text-gray-700 mt-3">Travaux</div>
-          <div>
-            <label class="text-[10px] text-gray-500 mb-0.5 block">Description</label>
-            <textarea
-              v-model="editData.description"
-              rows="3"
-              class="input resize-none"
-            />
-          </div>
-          <div>
-            <label class="text-[10px] text-gray-500 mb-0.5 block">Notes internes</label>
-            <textarea
-              v-model="editData.notes"
-              rows="2"
-              class="input resize-none"
-            />
-          </div>
-          <div>
-            <label class="text-[10px] text-gray-500 mb-0.5 block">Date prévue</label>
-            <input
-              v-model="editData.dateScheduled"
-              type="date"
-              class="input focus:outline-none focus:border-brand transition-colors"
-            />
-          </div>
-
-          <!-- Timestamps -->
-          <div class="flex flex-wrap gap-4 text-[10px] text-gray-500 pt-2 border-t border-gray-200">
-            <span>Créée : {{ editData.dateCreated ? new Date(editData.dateCreated).toLocaleString('fr-FR') : '—' }}</span>
-            <span>Modifiée : {{ editData.dateUpdated ? new Date(editData.dateUpdated).toLocaleString('fr-FR') : '—' }}</span>
-            <span v-if="editData.dateDone">Terminée : {{ new Date(editData.dateDone).toLocaleString('fr-FR') }}</span>
-          </div>
-        </div>
-
-        <!-- Tab: Parts -->
-        <div v-if="activeDetailTab === 'parts'" class="space-y-3">
-          <!-- Part search -->
-          <div class="relative">
-            <input
-              v-model="partSearch"
-              type="text"
-              placeholder="Rechercher une pièce (réf, nom, véhicule)..."
-              class="input"
-            />
-            <!-- Search results dropdown -->
-            <div
-              v-if="filteredParts.length"
-              class="absolute left-0 right-0 top-full mt-1 card rounded-lg shadow-xl z-10 max-h-52 overflow-y-auto"
-            >
-              <button
-                v-for="piece in filteredParts"
-                :key="piece._id"
-                @click="addPart(piece)"
-                class="w-full text-left px-3 py-2 hover:bg-gray-50 transition-colors flex items-center gap-2 cursor-pointer bg-transparent border-none border-b border-gray-200 last:border-b-0"
-              >
-                <span class="badge-ref shrink-0">
-                  {{ piece.ref }}
-                </span>
-                <span class="text-gray-900 text-xs truncate flex-1">{{ piece.name }}</span>
-                <span class="text-[10px] text-gray-500 shrink-0">
-                  Stock: {{ piece.qty }}
-                </span>
-                <span class="text-[10px] text-green-600 font-semibold shrink-0">
-                  {{ formatPrice(piece.price) }}
-                </span>
-              </button>
-            </div>
-            <div
-              v-if="partSearch.length >= 1 && !filteredParts.length"
-              class="absolute left-0 right-0 top-full mt-1 card rounded-lg p-3 text-gray-500 text-xs text-center z-10"
-            >
-              Aucune pièce trouvée
-            </div>
-          </div>
-
-          <!-- Parts list -->
-          <div v-if="!editData.parts.length" class="text-center py-6 text-gray-500 text-xs">
-            Aucune pièce ajoutée. Utilisez la recherche ci-dessus.
-          </div>
-
-          <div v-else class="space-y-1.5">
-            <div
-              v-for="(part, idx) in editData.parts"
-              :key="idx"
-              class="bg-gray-50 border border-gray-200 rounded-lg px-3 py-2 flex items-center gap-2"
-            >
-              <span class="badge-ref shrink-0">
-                {{ part.ref }}
-              </span>
-              <span class="text-gray-900 text-xs truncate flex-1">{{ part.name }}</span>
-              <!-- Qty controls -->
-              <div class="flex items-center gap-1 shrink-0">
-                <button
-                  @click="updatePartQty(idx, part.qty - 1)"
-                  class="w-5 h-5 flex items-center justify-center text-gray-500 hover:text-gray-900 bg-gray-100 hover:bg-gray-200 rounded text-xs cursor-pointer border-none transition-colors"
-                >
-                  -
-                </button>
-                <span class="text-xs text-gray-900 w-6 text-center">{{ part.qty }}</span>
-                <button
-                  @click="updatePartQty(idx, part.qty + 1)"
-                  class="w-5 h-5 flex items-center justify-center text-gray-500 hover:text-gray-900 bg-gray-100 hover:bg-gray-200 rounded text-xs cursor-pointer border-none transition-colors"
-                >
-                  +
-                </button>
-              </div>
-              <!-- Unit price -->
-              <span class="text-[10px] text-gray-500 shrink-0">
-                {{ formatPrice(part.prixUnitaire) }}/u
-              </span>
-              <!-- Subtotal -->
-              <span class="text-xs text-green-600 font-semibold shrink-0 min-w-[65px] text-right">
-                {{ formatPrice(part.qty * part.prixUnitaire) }}
-              </span>
-              <!-- Remove -->
-              <button
-                @click="removePart(idx)"
-                class="text-red-600 hover:text-red-700 text-sm cursor-pointer bg-transparent border-none transition-colors ml-1"
-                title="Retirer"
-              >
-                ✕
-              </button>
-            </div>
-          </div>
-
-          <!-- Total -->
-          <div v-if="editData.parts.length" class="flex items-center justify-end gap-2 pt-2 border-t border-gray-200">
-            <span class="text-xs text-gray-500">Total estimé :</span>
-            <span class="text-sm font-bold text-green-600">{{ formatPrice(partsTotal) }}</span>
-          </div>
-        </div>
-
-        <!-- Tab: Client History -->
-        <div v-if="activeDetailTab === 'history'" class="space-y-2">
-          <div v-if="!editData.clientPhone" class="text-center py-6 text-gray-500 text-xs">
-            Renseignez un numéro de téléphone pour voir l'historique.
-          </div>
-          <div v-else-if="!clientHistory.length" class="text-center py-6 text-gray-500 text-xs">
-            Aucun historique pour ce client.
-          </div>
-          <div
-            v-for="hist in clientHistory"
-            :key="hist._id"
-            class="bg-gray-50 border border-gray-200 rounded-lg px-3 py-2.5"
-          >
-            <div class="flex items-start justify-between mb-1">
-              <span class="text-gray-900 text-xs font-semibold">
-                {{ hist.vehicleMake }} {{ hist.vehicleModel }}
-              </span>
-              <span class="text-[10px] text-green-600 font-bold bg-green-50 px-1.5 py-0.5 rounded">
-                Terminé
-              </span>
-            </div>
-            <div class="text-gray-500 text-xs mb-1">{{ truncate(hist.description, 100) }}</div>
-            <div class="flex items-center justify-between text-[10px] text-gray-500">
-              <span>{{ hist.dateDone ? new Date(hist.dateDone).toLocaleDateString('fr-FR') : '—' }}</span>
-              <span>{{ hist.parts.length }} pièce(s) — {{ formatPrice(hist.estimatedTotal) }}</span>
-            </div>
-          </div>
-        </div>
-
-        <!-- Modal Footer Actions -->
-        <div class="flex items-center justify-between pt-4 mt-4 border-t border-gray-200">
-          <!-- Delete -->
-          <div>
-            <button
-              v-if="!confirmDelete"
-              @click="confirmDelete = true"
-              class="text-[10px] text-red-600 hover:text-red-700 bg-transparent border border-red-200 hover:border-red-200 px-3 py-1.5 rounded-lg cursor-pointer transition-colors"
-            >
-              Supprimer
-            </button>
-            <div v-else class="flex items-center gap-2">
-              <span class="text-[10px] text-red-600">Confirmer ?</span>
-              <button
-                @click="deleteDetail"
-                class="text-[10px] font-bold text-white bg-red-500 hover:bg-red-600 px-3 py-1 rounded cursor-pointer border-none transition-colors"
-              >
-                Oui
-              </button>
-              <button
-                @click="confirmDelete = false"
-                class="text-[10px] text-gray-500 hover:text-gray-900 px-2 py-1 cursor-pointer bg-transparent border-none transition-colors"
-              >
-                Non
-              </button>
-            </div>
-          </div>
-
-          <!-- Invoice / Save / Close -->
-          <div class="flex gap-2">
-            <button
-              v-if="editData"
-              @click="generateInvoice(editData)"
-              class="text-xs font-bold text-white bg-violet-600 hover:bg-violet-700 px-4 py-2 rounded-lg transition-colors cursor-pointer"
-            >
-              🧾 Facture
-            </button>
-            <button
-              @click="showDetail = false"
-              class="text-xs text-gray-500 hover:text-gray-900 px-4 py-2 rounded-lg border border-gray-200 hover:border-gray-300 transition-colors cursor-pointer bg-transparent"
-            >
-              Fermer
-            </button>
-            <button
-              @click="saveDetail"
-              :disabled="saving"
-              class="text-xs font-bold text-gray-900 bg-brand hover:bg-brand-dark disabled:opacity-50 px-4 py-2 rounded-lg transition-colors cursor-pointer"
-            >
-              {{ saving ? 'Sauvegarde...' : 'Sauvegarder' }}
-            </button>
-          </div>
-        </div>
-      </template>
-    </BaseModal>
+    <InterventionModal :open="!!detailId" :intervention-id="detailId" :start-panel="detailPanel" @close="detailId = ''" />
   </div>
 </template>
