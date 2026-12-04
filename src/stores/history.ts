@@ -6,11 +6,22 @@ import type { HistoryEntry } from '@/types'
 /**
  * Historique / mouvements — Supabase.
  * Reconstruit `entries` (API inchangée) à partir de deux sources :
- *  - `stock_movements` (ajout, sortie/retour chantier, vente marketplace, ajustements)
+ *  - `stock_movements` (ajout, réservation et pose à l'atelier, vente marketplace, ajustements)
  *  - `sale_items` (+ `sales`) pour les ventes au comptoir (avec mode de paiement)
  * Les mouvements `vente-comptoir` sont ignorés côté lecture pour éviter le double
  * comptage avec les `sale_items`.
  */
+/** Précision ajoutée au nom de la pièce, selon le type de mouvement. */
+const MOVE_SUFFIX: Record<string, string> = {
+  'retour-fournisseur-annule': ' (réintégrée en stock)',
+  'retour-client': ' (reprise au client, remise en stock)',
+  'retour-client-annule': ' (retour client annulé, ressortie du stock)',
+  'reservation-atelier': " (réservée pour l'atelier)",
+  'reservation-atelier-annulee': ' (réservation atelier levée, de nouveau en vente)',
+  'sortie-chantier': " (posée à l'atelier)",
+  'retour-chantier': " (pose annulée à l'atelier)",
+}
+
 export const useHistoryStore = defineStore('history', () => {
   const entries = ref<HistoryEntry[]>([])
   const loading = ref(true)
@@ -47,8 +58,9 @@ export const useHistoryStore = defineStore('history', () => {
         _id: m.id as string,
         type: mvType(m.type as string),
         ref: (m.ref as string) ?? '',
-        name: ((m.name as string) ?? '') + (m.type === 'retour-fournisseur-annule' ? ' (réintégrée en stock)' : m.type === 'retour-client' ? ' (reprise au client, remise en stock)' : m.type === 'retour-client-annule' ? ' (retour client annulé, ressortie du stock)' : ''),
-        qty: Math.abs((m.qty_delta as number) ?? 0),
+        name: ((m.name as string) ?? '') + (MOVE_SUFFIX[m.type as string] ?? ''),
+        // Une pose à l'atelier ne touche plus le vendable : sa quantité est dans le réservé.
+        qty: Math.abs((m.qty_delta as number) ?? 0) || Math.abs((m.reserved_delta as number) ?? 0),
         // Un retour client n'est pas une recette : son prix n'est pas affiché comme une vente
         prixVente: mvType(m.type as string) === 'retour-client' ? undefined : (m.prix as number) ?? undefined,
         // Bon de retour (BR-… ou RC-…) ou n° de BL d'une réception

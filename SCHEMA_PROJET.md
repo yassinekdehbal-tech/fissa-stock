@@ -45,7 +45,7 @@ Source : `src/router.ts`. Toutes les routes hors `/login` exigent une authentifi
 | `/stock` | stock | `stock/StockView.vue` | Liste + recherche + filtres du stock | 3 |
 | `/add` | add | `stock/AddPieceView.vue` | Formulaire d'ajout de pièce + étiquette | 3 |
 | `/scanner` | scanner | `scanner/ScannerView.vue` | Scan code-barres, lecture d'une **référence écrite** (photo + OCR `composables/useOcr.ts`), saisie/douchette ; pièces proches proposées si la lecture est incertaine (`utils/refMatch.ts`) ; panier | 3 |
-| `/planning` | planning | `planning/PlanningView.vue` | Chantiers atelier (Kanban todo/in progress/done) | 4 |
+| `/planning` | planning | `planning/PlanningView.vue` | Chantiers atelier (Kanban todo/in progress/done). Étape 4 écrite le 02/12/2026, pas encore en ligne : devis, réservation, onglet « à commander » (`InterventionModal.vue`, `ToOrderList.vue`, `utils/workshopPrint.ts`) | 4 |
 | `/history` | history | `history/HistoryView.vue` | Historique des mouvements | 3/5 |
 | `/reporting` | reporting | `reporting/ReportingView.vue` | Rapports CA / top pièces | 5 |
 | `/caisse` | caisse | `caisse/CaisseView.vue` | Caisse journalière | 5 |
@@ -219,6 +219,10 @@ Validation vente + paiement (TPE en magasin)
 
 ### 5.3 Chantier atelier avec déduction stock (module 4) — **logique validée 22/07/2026**
 
+> Remplacée le 02/12/2026 par « devis, réservation à l'acceptation, sortie à la pose »
+> (écrite et testée, pas encore en ligne). Le schéma ci-dessous décrit l'application en
+> production jusqu'à cette mise en ligne ; la nouvelle logique est dans `RETOURS.md` §9.
+
 ```
 Création chantier (client + véhicule + date/heure)
    │
@@ -295,6 +299,7 @@ Client (vitrine/boutique FISSA, SEO)  ──►  fiche pièce  ──►  contac
 | 20/10/2026 | 1.x | Catégories paramétrables (table `categories`, écran `/categories`), `pieces.cat` texte rattaché, génération des références (`ref_counters`, `format_piece_ref`, `next_piece_ref_for`, `peek_piece_ref`, trigger `pieces_assign_ref`). MAJ §3.1, §4.1, §5.1 |
 | 26/11/2026 | 1.3 | Socle des retours et retours fournisseur : tables `stock_receipts`, `doc_counters`, `cash_entries`, `supplier_returns`, `supplier_return_lines` ; colonnes `sales.number`, `profiles.perm_responsable`, `profiles.perm_livreur` ; mouvements `retour-fournisseur` / `retour-fournisseur-annule` ; RPC `receive_stock` et `supplier_return_*` ; stores `supplierReturns`, `receipts`, `cash` ; routes `/retours-fournisseur`. Détail dans `RETOURS.md` |
 | 02/12/2026 | 1.4 | Retours client et garantie : tables `customer_returns`, `customer_return_lines` ; colonnes `categories.returns_blocked`, `cash_entries.customer_return_id` ; mouvements `retour-client` / `retour-client-annule` ; RPC `customer_return_create`, `customer_return_resolve`, `customer_return_cancel` ; store `customerReturns` ; route `/retours-client`. Détail dans `RETOURS.md` §8 |
+| 02/12/2026 | 1.5 | Devis atelier (écrit et testé, pas encore en ligne) : états `devis` et `annule` ; colonnes `interventions.quote_number`, `labor`, `paid_total`, `accepted_at/by`, `cancelled_at/by`, `cancel_reason` ; `intervention_parts.qty_reserved`, `qty_used`, `supplier_id`, `ordered_at/by` ; `pieces.reserved`, `stock_movements.reserved_delta`, `cash_entries.intervention_id` ; mouvements `reservation-atelier` / `reservation-atelier-annulee` ; RPC `intervention_part_*`, `intervention_reserve`, `_accept`, `_pay`, `_close`, `_cancel`, `_reopen`. Détail dans `RETOURS.md` §9 |
 
 ---
 

@@ -14,6 +14,11 @@ export type Database = {
     Tables: {
       intervention_parts: {
         Row: {
+          ordered_at: string | null
+          ordered_by: string | null
+          qty_reserved: number
+          qty_used: number
+          supplier_id: string | null
           created_at: string
           id: string
           intervention_id: string
@@ -24,6 +29,11 @@ export type Database = {
           ref: string | null
         }
         Insert: {
+          ordered_at?: string | null
+          ordered_by?: string | null
+          qty_reserved?: number
+          qty_used?: number
+          supplier_id?: string | null
           created_at?: string
           id?: string
           intervention_id: string
@@ -34,6 +44,11 @@ export type Database = {
           ref?: string | null
         }
         Update: {
+          ordered_at?: string | null
+          ordered_by?: string | null
+          qty_reserved?: number
+          qty_used?: number
+          supplier_id?: string | null
           created_at?: string
           id?: string
           intervention_id?: string
@@ -47,6 +62,14 @@ export type Database = {
       }
       interventions: {
         Row: {
+          accepted_at: string | null
+          accepted_by: string | null
+          cancel_reason: string
+          cancelled_at: string | null
+          cancelled_by: string | null
+          labor: Json
+          paid_total: number
+          quote_number: string | null
           client_email: string | null
           client_name: string | null
           client_phone: string | null
@@ -66,6 +89,14 @@ export type Database = {
           vehicle_plate: string | null
         }
         Insert: {
+          accepted_at?: string | null
+          accepted_by?: string | null
+          cancel_reason?: string
+          cancelled_at?: string | null
+          cancelled_by?: string | null
+          labor?: Json
+          paid_total?: number
+          quote_number?: string | null
           client_email?: string | null
           client_name?: string | null
           client_phone?: string | null
@@ -85,6 +116,14 @@ export type Database = {
           vehicle_plate?: string | null
         }
         Update: {
+          accepted_at?: string | null
+          accepted_by?: string | null
+          cancel_reason?: string
+          cancelled_at?: string | null
+          cancelled_by?: string | null
+          labor?: Json
+          paid_total?: number
+          quote_number?: string | null
           client_email?: string | null
           client_name?: string | null
           client_phone?: string | null
@@ -492,6 +531,7 @@ export type Database = {
       }
       pieces: {
         Row: {
+          reserved: number
           added: string
           alt_refs: string[]
           archived: boolean
@@ -524,6 +564,7 @@ export type Database = {
           zone: string | null
         }
         Insert: {
+          reserved?: number
           added?: string
           alt_refs?: string[]
           archived?: boolean
@@ -556,6 +597,7 @@ export type Database = {
           zone?: string | null
         }
         Update: {
+          reserved?: number
           added?: string
           alt_refs?: string[]
           archived?: boolean
@@ -768,6 +810,7 @@ export type Database = {
       }
       stock_movements: {
         Row: {
+          reserved_delta: number
           channel: Database['public']['Enums']['channel_key'] | null
           created_at: string
           id: string
@@ -782,6 +825,7 @@ export type Database = {
           user_id: string | null
         }
         Insert: {
+          reserved_delta?: number
           channel?: Database['public']['Enums']['channel_key'] | null
           created_at?: string
           id?: string
@@ -796,6 +840,7 @@ export type Database = {
           user_id?: string | null
         }
         Update: {
+          reserved_delta?: number
           channel?: Database['public']['Enums']['channel_key'] | null
           created_at?: string
           id?: string
@@ -813,6 +858,7 @@ export type Database = {
       }
       cash_entries: {
         Row: {
+          intervention_id: string | null
           amount: number
           created_at: string
           customer_return_id: string | null
@@ -827,6 +873,7 @@ export type Database = {
           user_id: string | null
         }
         Insert: {
+          intervention_id?: string | null
           amount: number
           created_at?: string
           customer_return_id?: string | null
@@ -841,6 +888,7 @@ export type Database = {
           user_id?: string | null
         }
         Update: {
+          intervention_id?: string | null
           amount?: number
           created_at?: string
           customer_return_id?: string | null
@@ -1318,12 +1366,36 @@ export type Database = {
       }
       customer_return_resolve: { Args: { p_line: string; p_outcome: string; p_supplier?: string | null }; Returns: undefined }
       customer_return_cancel: { Args: { p_return: string; p_reason: string }; Returns: undefined }
+      can_manage_workshop: { Args: Record<PropertyKey, never>; Returns: boolean }
+      can_override_workshop: { Args: Record<PropertyKey, never>; Returns: boolean }
+      intervention_part_add: {
+        Args: { p_intervention: string; p_piece: string | null; p_qty: number; p_prix?: number | null; p_ref?: string; p_name?: string; p_supplier?: string | null }
+        Returns: string
+      }
+      intervention_part_set_qty: { Args: { p_part: string; p_qty: number }; Returns: undefined }
+      intervention_part_set_price: { Args: { p_part: string; p_prix: number }; Returns: undefined }
+      intervention_part_remove: { Args: { p_part: string }; Returns: undefined }
+      intervention_part_use: { Args: { p_part: string; p_delta: number }; Returns: undefined }
+      intervention_part_receive: { Args: { p_part: string; p_qty: number }; Returns: undefined }
+      intervention_part_order: { Args: { p_part: string; p_ordered: boolean }; Returns: undefined }
+      intervention_reserve: { Args: { p_intervention: string }; Returns: number }
+      intervention_pay: {
+        Args: { p_intervention: string; p_amount: number; p_payment: Database['public']['Enums']['payment_method']; p_note?: string }
+        Returns: number
+      }
+      intervention_accept: {
+        Args: { p_intervention: string; p_deposit?: number; p_payment?: Database['public']['Enums']['payment_method'] | null }
+        Returns: Json
+      }
+      intervention_close: { Args: { p_intervention: string; p_unused?: string }; Returns: undefined }
+      intervention_cancel: { Args: { p_intervention: string; p_reason: string }; Returns: undefined }
+      intervention_reopen: { Args: { p_intervention: string }; Returns: undefined }
     }
     Enums: {
       barcode_format: 'CODE128' | 'CODE39'
       channel_integration: 'api' | 'connector' | 'manual'
       channel_key: 'leboncoin' | 'ebay' | 'ovoko' | 'autre' | 'allegro' | 'facebook' | 'lacentrale' | 'rakuten' | 'cdiscount' | 'paruvendu'
-      intervention_status: 'todo' | 'in_progress' | 'done'
+      intervention_status: 'devis' | 'todo' | 'in_progress' | 'done' | 'annule'
       invoice_status: 'brouillon' | 'envoye' | 'paye' | 'annule'
       invoice_type: 'devis' | 'facture' | 'avoir'
       order_payment_status: 'pending' | 'paid' | 'refunded'
@@ -1332,6 +1404,8 @@ export type Database = {
         | 'ajout'
         | 'vente-comptoir'
         | 'sortie-chantier'
+        | 'reservation-atelier'
+        | 'reservation-atelier-annulee'
         | 'retour-chantier'
         | 'vente-marketplace'
         | 'ajustement'

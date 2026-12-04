@@ -14,6 +14,7 @@ import PiecePublishPanel from '@/components/multidiffusion/PiecePublishPanel.vue
 import { useCategoriesStore } from '@/stores/categories'
 import { useReceiptsStore, parseCost } from '@/stores/receipts'
 import { useSupplierReturnsStore } from '@/stores/supplierReturns'
+import { usePlanningStore } from '@/stores/planning'
 import ReturnToSupplierModal from '@/components/returns/ReturnToSupplierModal.vue'
 import { formatPrice } from '@/utils/format'
 import { SOURCE_LABELS } from '@/types'
@@ -28,6 +29,7 @@ const auth = useAuthStore()
 const cart = useCartStore()
 const receipts = useReceiptsStore()
 const supplierReturns = useSupplierReturnsStore()
+const planning = usePlanningStore()
 const { toast } = useToast()
 
 const piece = computed(() => stock.pieces.find(p => p._id === route.params.id))
@@ -37,6 +39,11 @@ const canPublish = computed(() => auth.isAdmin || auth.hasPerm('vendeur'))
 /** Prix d'achat et réceptions : réservés à ceux qui gèrent le stock et les comptes. */
 const canSeePurchases = computed(() => auth.isAdmin || auth.hasPerm('magasinier') || auth.hasPerm('responsable'))
 const canReturn = canSeePurchases
+
+/** Chantiers qui tiennent cette pièce : elle est sur l'étagère mais plus en vente. */
+const reservedTitle = computed(() =>
+  planning.reservedFor(piece.value?._id).map((r) => `${r.part.qtyReserved} pour ${r.intervention.clientName} (${r.intervention.quoteNumber})`).join(', ') || 'Réservée pour un chantier accepté',
+)
 
 const SOURCES = SOURCE_LABELS as Record<string, string>
 /** Photo affichée en grand (galerie : la principale par défaut). */
@@ -156,7 +163,8 @@ function etatClass(etat: string) {
           <span v-if="piece.cat" class="badge" :class="[cats.info(piece.cat).bgClass, cats.info(piece.cat).textClass]"><AppIcon name="zap" class="w-3 h-3" /> {{ cats.info(piece.cat).label }}</span>
           <span v-if="piece.subcat" class="badge badge-gray">{{ piece.subcat }}</span>
           <span class="badge" :class="piece.condition === 'neuve' ? 'badge-green' : 'badge-violet'">{{ piece.condition === 'neuve' ? 'Neuve' : 'Occasion' }}</span>
-          <span class="badge" :class="piece.qty === 0 ? 'badge-red' : piece.qty <= (piece.threshold ?? 0) ? 'badge-orange' : 'badge-green'">{{ piece.qty === 0 ? 'Rupture' : `En stock : ${piece.qty}` }}</span>
+          <span class="badge" :class="piece.qty === 0 ? 'badge-red' : piece.qty <= (piece.threshold ?? 0) ? 'badge-orange' : 'badge-green'">{{ piece.qty === 0 ? (piece.reserved ? 'Plus en vente' : 'Rupture') : `En stock : ${piece.qty}` }}</span>
+          <router-link v-if="piece.reserved" to="/planning" class="badge badge-blue hover:underline" :title="reservedTitle"><AppIcon name="wrench" class="w-3 h-3" /> {{ piece.reserved }} réservée{{ piece.reserved > 1 ? 's' : '' }} pour l'atelier</router-link>
           <span v-if="piece.archived" class="badge badge-gray">Archivée</span>
           <span v-if="piece.publishable" class="badge badge-blue">Boutique</span>
           <router-link v-if="pendingReturnQty && pendingReturn" :to="`/retours-fournisseur/${pendingReturn.id}`" class="badge badge-orange hover:underline"><AppIcon name="undo" class="w-3 h-3" /> {{ pendingReturnQty }} en retour fournisseur</router-link>
