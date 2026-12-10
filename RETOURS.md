@@ -94,8 +94,14 @@ Même ordre que pour les étapes précédentes : la base d'abord, l'application 
    chantier ni aucune facture : le changement de règle n'a touché aucune donnée.
 2. **Fait le 04/12/2026.** Branche fusionnée (demande de fusion n° 28), application
    déployée par Vercel sur `stock.fissagroupe.fr`.
-3. **Reste à faire.** Essai depuis l'application en ligne : un devis, son acceptation avec
-   acompte, une pièce à commander, la pose, la fin du chantier, la facture, l'impression.
+3. **Fait le 05/12/2026.** Essai depuis l'application en ligne, avec le compte
+   administrateur, sur la pièce de test `AU0001` : devis `DEV-2026-00001` (2 pièces du
+   stock pour 1 en rayon, 1 pièce hors stock, 1 ligne de main-d'œuvre, 4,00 €), accepté avec
+   1,00 € d'acompte en espèces ; liste « à commander » (pièce marquée commandée, pièce hors
+   stock marquée reçue, réception `BL-TEST-004` puis « Réserver ») ; chantier démarré, une
+   pose, fin de chantier avec sortie des pièces encore réservées ; solde de 3,00 € par
+   carte ; facture `FACT-2026-00001`. Stock, caisse et historique contrôlés en base après
+   chaque geste.
 
 Contrôles faits en production après application : empreinte des 27 fonctions identique à
 celle des fichiers testés ; aucune fonction de l'atelier exécutable par le rôle anonyme ;
@@ -103,6 +109,13 @@ parcours complet (devis, écritures directes refusées, acceptation avec acompte
 commander, réception, pose et annulation d'une pose, fin de chantier, trop-perçu refusé,
 règlement, facture, suppression refusée, appel sans session refusé) joué avec le compte
 administrateur dans une transaction annulée, sans aucune donnée laissée en base.
+
+L'essai en ligne laisse en production le chantier `DEV-2026-00001` (terminé, réglé,
+facturé), la facture `FACT-2026-00001`, une réception `BL-TEST-004` et deux lignes de
+caisse du 05/12/2026 (solde + 4,00 €). La pièce `AU0001` est de nouveau archivée, stock à
+zéro. Restent à essayer : l'impression du devis et de la facture (la fenêtre d'impression
+n'a pas pu être relue pendant l'essai), le refus et l'annulation d'un chantier, le
+remboursement, un compte magasinier, un compte responsable.
 
 ## 3. Socle
 
