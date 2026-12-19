@@ -17,6 +17,12 @@ function rowToReceipt(r: StockReceiptRow): StockReceipt {
   }
 }
 
+/** Pièce neuve sans prix d'achat, avec sa dernière réception si elle en a une. */
+export interface MissingCost {
+  piece: Piece
+  last: StockReceipt | null
+}
+
 /** Montant saisi → nombre positif arrondi au centime, ou null si vide / invalide. */
 export function parseCost(value: unknown): number | null {
   if (value === '' || value === null || value === undefined) return null
@@ -86,5 +92,58 @@ export const useReceiptsStore = defineStore('receipts', () => {
     return data as number
   }
 
-  return { listFor, lastFor, recordInitial, receive }
+  /**
+   * Pièces neuves du stock dont le prix d'achat manque : aucune réception,
+   * ou dernière réception sans prix. Sert au rattrapage et à son compteur.
+   */
+  async function listMissingCost(): Promise<MissingCost[]> {
+    const pieces = useStockStore().activePieces.filter((p) => p.condition === 'neuve' && p._id)
+    const last: Record<string, StockReceipt> = {}
+    for (let i = 0; i < pieces.length; i += 100) {
+      const ids = pieces.slice(i, i + 100).map((p) => p._id as string)
+      const { data, error } = await supabase
+        .from('stock_receipts')
+        .select('*')
+        .in('piece_id', ids)
+        .order('received_at', { ascending: false })
+      if (error) throw error
+      for (const row of (data as StockReceiptRow[]) ?? []) {
+        if (row.piece_id && !last[row.piece_id]) last[row.piece_id] = rowToReceipt(row)
+      }
+    }
+    return pieces
+      .map((piece) => ({ piece, last: last[piece._id as string] ?? null }))
+      .filter((m) => !m.last || m.last.unitCost === null)
+  }
+
+  /**
+   * Rattrapage du prix d'achat d'une pièce déjà en stock : complète la
+   * dernière réception si elle est sans prix ; sinon (pièce saisie sans
+   * réception) en crée une, datée de l'entrée en stock. Le stock ne bouge pas.
+   */
+  async function setCost(piece: Piece, last: StockReceipt | null, unitCost: number) {
+    if (!piece._id) return
+    if (last && last.unitCost === null) {
+      const { data, error } = await supabase.from('stock_receipts').update({ unit_cost: unitCost }).eq('id', last.id).select('id')
+      if (error) throw error
+      if (!data?.length) throw new Error("Prix non enregistré : droits insuffisants")
+      return
+    }
+    const supplier = useSuppliersStore().byName(piece.supplier)
+    const added = piece.added && !Number.isNaN(Date.parse(piece.added)) ? new Date(piece.added).toISOString() : undefined
+    const { error } = await supabase.from('stock_receipts').insert({
+      piece_id: piece._id,
+      ref: piece.ref,
+      name: piece.name,
+      supplier_id: supplier?.id ?? null,
+      supplier_name: supplier?.name ?? piece.supplier ?? '',
+      qty: Math.max(1, piece.qty + (piece.reserved ?? 0)),
+      unit_cost: unitCost,
+      doc_ref: '',
+      ...(added ? { received_at: added } : {}),
+    })
+    if (error) throw error
+  }
+
+  return { listFor, lastFor, recordInitial, receive, listMissingCost, setCost }
 })

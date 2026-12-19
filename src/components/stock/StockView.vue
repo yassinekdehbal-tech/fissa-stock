@@ -13,6 +13,7 @@ import PieceEditModal from '@/components/stock/PieceEditModal.vue'
 import type { Piece, PieceCategory, PieceState } from '@/types'
 import { useCategoriesStore } from '@/stores/categories'
 import { formatPrice } from '@/utils/format'
+import { useReceiptsStore } from '@/stores/receipts'
 
 const route = useRoute()
 const stock = useStockStore()
@@ -144,6 +145,13 @@ function exportCSV() {
 }
 
 const canEdit = computed(() => auth.isAdmin || auth.hasPerm('magasinier'))
+
+// Pièces neuves sans prix d'achat : rappel discret vers l'écran de rattrapage
+const missingCost = ref(0)
+watch(() => [canEdit.value, stock.activePieces.length], async () => {
+  if (!canEdit.value || !stock.activePieces.length) { missingCost.value = 0; return }
+  try { missingCost.value = (await useReceiptsStore().listMissingCost()).length } catch { missingCost.value = 0 }
+}, { immediate: true })
 </script>
 
 <template>
@@ -167,6 +175,12 @@ const canEdit = computed(() => auth.isAdmin || auth.hasPerm('magasinier'))
       <StatCard :value="stock.totalQty" label="Pièces en stock" icon="layers" tone="blue" />
       <StatCard :value="`${stock.totalValue.toFixed(0)} €`" label="Valeur catalogue" icon="euro" tone="green" />
     </div>
+
+    <router-link v-if="missingCost" to="/prix-achat" class="flex items-center gap-2.5 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2.5 text-[13px] text-gray-800">
+      <AppIcon name="euro" class="w-4 h-4 text-amber-700 shrink-0" />
+      <span class="flex-1 leading-snug"><strong>{{ missingCost }}</strong> {{ missingCost > 1 ? 'pièces neuves sont' : 'pièce neuve est' }} sans prix d'achat : la marge ne peut pas être calculée.</span>
+      <span class="font-semibold text-amber-800 whitespace-nowrap">Compléter</span>
+    </router-link>
 
     <!-- Recherche + filtres -->
     <div class="space-y-2.5">
