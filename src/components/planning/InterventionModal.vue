@@ -4,6 +4,8 @@ import { usePlanningStore, partMissing, isOpenJob, laborTotal, partsTotal } from
 import { useStockStore } from '@/stores/stock'
 import { useSuppliersStore } from '@/stores/suppliers'
 import { useAuthStore } from '@/stores/auth'
+import { useMarginsStore } from '@/stores/margins'
+import { summarize, formatRate, TVA } from '@/utils/margin'
 import { useToast } from '@/composables/useToast'
 import { supabase } from '@/lib/supabase'
 import { sanitize } from '@/utils/security'
@@ -33,6 +35,7 @@ const planning = usePlanningStore()
 const stock = useStockStore()
 const suppliers = useSuppliersStore()
 const auth = useAuthStore()
+const margins = useMarginsStore()
 const { toast } = useToast()
 
 const iv = computed(() => planning.byId(props.interventionId))
@@ -73,6 +76,7 @@ async function run(fn: () => Promise<unknown>, done?: string): Promise<boolean> 
   try {
     await fn()
     if (done) toast(done)
+    if (margins.canSee) void margins.load(true)
     return true
   } catch (e) {
     toast(e instanceof Error ? e.message : String(e), true)
@@ -167,10 +171,29 @@ function usePart(part: InterventionPart, delta: number) {
   if (!part.id) return
   void run(() => planning.usePart(part.id!, delta), delta > 0 ? 'Pièce posée' : 'Pose annulée : la pièce reste réservée')
 }
+/** Ligne hors stock en cours de réception : son prix d'achat est demandé, sans être obligatoire. */
+const receivingId = ref('')
+const receiveCost = ref('')
 function receive(part: InterventionPart) {
   if (!part.id) return
-  void run(() => planning.receivePart(part.id!, partMissing(part)), 'Pièce reçue : elle est tenue pour ce chantier')
+  receivingId.value = part.id
+  receiveCost.value = ''
 }
+async function confirmReceive(part: InterventionPart) {
+  if (!part.id) return
+  const raw = receiveCost.value.trim()
+  const cost = raw ? amount(raw) : null
+  if (cost !== null && (!Number.isFinite(cost) || cost < 0)) { toast("Prix d'achat invalide", true); return }
+  const ok = await run(() => planning.receivePart(part.id!, partMissing(part), cost), 'Pièce reçue : elle est tenue pour ce chantier')
+  if (ok) receivingId.value = ''
+}
+
+// ---- Marge du chantier (administrateur et responsable)
+const marginOfJob = computed(() => {
+  if (!margins.canSee || !iv.value?._id) return null
+  const s = summarize(margins.forIntervention(iv.value._id))
+  return { ...s, laborHT: laborTotal(iv.value.labor) / TVA }
+})
 function toggleOrdered(part: InterventionPart) {
   if (!part.id) return
   void run(() => planning.orderPart(part.id!, !part.orderedAt), part.orderedAt ? 'Coche « commandée » retirée' : 'Pièce notée comme commandée')
@@ -337,8 +360,10 @@ watch(
     cancelReason.value = ''
     deposit.value = ''
     unused.value = 'use'
+    receivingId.value = ''
     loadForm()
     loadLabor()
+    void margins.load(true)
   },
   { immediate: true },
 )
@@ -460,6 +485,16 @@ watch(savedLabor, (now, before) => {
                   <button v-if="part.qtyUsed" type="button" class="text-[11px] text-gray-500 underline hover:text-gray-900" :disabled="busy" @click="usePart(part, -1)">Annuler une pose</button>
                 </template>
               </div>
+
+              <!-- Réception d'une pièce commandée : son prix d'achat sert à la marge du chantier -->
+              <div v-if="receivingId === part.id && partMissing(part)" class="flex flex-wrap items-end gap-2 rounded-lg bg-amber-50 border border-amber-200 p-2">
+                <label class="block">
+                  <span class="text-[11px] text-gray-600 block mb-0.5">Prix d'achat HT l'unité (facultatif)</span>
+                  <input v-model="receiveCost" inputmode="decimal" class="input !w-32" placeholder="0,00" @keydown.enter.prevent="confirmReceive(part)">
+                </label>
+                <button type="button" class="btn btn-sm btn-primary" :disabled="busy" @click="confirmReceive(part)">Valider la réception</button>
+                <button type="button" class="btn btn-sm btn-secondary" :disabled="busy" @click="receivingId = ''">Annuler</button>
+              </div>
             </div>
           </div>
         </div>
@@ -496,6 +531,22 @@ watch(savedLabor, (now, before) => {
             <dt class="text-gray-500">Déjà versé</dt><dd class="text-right text-gray-900">{{ formatPrice(paid) }}</dd>
             <dt class="font-semibold" :class="due > 0 ? 'text-orange-700' : 'text-green-700'">Reste à payer</dt><dd class="text-right font-semibold" :class="due > 0 ? 'text-orange-700' : 'text-green-700'">{{ formatPrice(Math.max(due, 0)) }}</dd>
           </template>
+        </dl>
+
+        <!-- Marge : administrateur et responsable seulement -->
+        <dl v-if="marginOfJob && iv.status !== 'devis'" class="rounded-lg border border-gray-200 p-3 grid grid-cols-[1fr_auto] gap-y-1 text-[12px]">
+          <dt class="col-span-2 text-[11px] font-semibold text-gray-500 uppercase tracking-wide mb-0.5">Marge du chantier (non visible par l'équipe)</dt>
+          <template v-if="marginOfJob.revenueHT > 0.005 || marginOfJob.unknownLines">
+            <dt class="text-gray-500">Pièces posées, vendues HT</dt><dd class="text-right text-gray-900">{{ formatPrice(marginOfJob.revenueHT) }}</dd>
+            <dt class="text-gray-500">Coût d'achat HT</dt><dd class="text-right text-gray-900">{{ formatPrice(marginOfJob.cost) }}</dd>
+            <dt class="font-semibold" :class="marginOfJob.margin < 0 ? 'text-red-700' : 'text-green-700'">Marge sur les pièces</dt>
+            <dd class="text-right font-semibold" :class="marginOfJob.margin < 0 ? 'text-red-700' : 'text-green-700'">{{ formatPrice(marginOfJob.margin) }} ({{ formatRate(marginOfJob.rate) }})</dd>
+            <template v-if="marginOfJob.unknownRevenueHT > 0.005">
+              <dt class="text-orange-700">Pièces au coût inconnu, hors marge</dt><dd class="text-right text-orange-700">{{ formatPrice(marginOfJob.unknownRevenueHT) }}</dd>
+            </template>
+          </template>
+          <dt v-else class="col-span-2 text-gray-500">Aucune pièce posée pour l'instant.</dt>
+          <dt class="text-gray-500">Main d'œuvre HT</dt><dd class="text-right text-gray-900">{{ formatPrice(marginOfJob.laborHT) }}</dd>
         </dl>
 
         <!-- Panneaux d'action -->

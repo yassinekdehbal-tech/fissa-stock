@@ -1376,7 +1376,7 @@ export type Database = {
       intervention_part_set_price: { Args: { p_part: string; p_prix: number }; Returns: undefined }
       intervention_part_remove: { Args: { p_part: string }; Returns: undefined }
       intervention_part_use: { Args: { p_part: string; p_delta: number }; Returns: undefined }
-      intervention_part_receive: { Args: { p_part: string; p_qty: number }; Returns: undefined }
+      intervention_part_receive: { Args: { p_part: string; p_qty: number; p_unit_cost?: number | null }; Returns: undefined }
       intervention_part_order: { Args: { p_part: string; p_ordered: boolean }; Returns: undefined }
       intervention_reserve: { Args: { p_intervention: string }; Returns: number }
       intervention_pay: {

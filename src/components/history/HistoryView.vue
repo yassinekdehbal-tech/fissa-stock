@@ -1,10 +1,28 @@
 <script setup lang="ts">
-import { ref, computed } from 'vue'
+import { ref, computed, watch } from 'vue'
 import { useHistoryStore } from '@/stores/history'
 import { useAuthStore } from '@/stores/auth'
+import { useMarginsStore } from '@/stores/margins'
+import { lineFigures } from '@/utils/margin'
+import type { LineFigures } from '@/utils/margin'
+import { formatPrice } from '@/utils/format'
 
 const history = useHistoryStore()
 const auth = useAuthStore()
+const margins = useMarginsStore()
+
+// Marge de chaque ligne vendue : administrateur et responsable seulement.
+watch(
+  () => [margins.canSee, history.entries.length] as const,
+  ([can]) => { if (can) void margins.load(true) },
+  { immediate: true },
+)
+const figures = computed(() => {
+  const map: Record<string, LineFigures> = {}
+  if (!margins.canSee) return map
+  for (const [id, line] of Object.entries(margins.byEntry)) map[id] = lineFigures(line)
+  return map
+})
 
 const filter = ref('')
 const search = ref('')
@@ -79,6 +97,10 @@ const typeStyles: Record<string, { bg: string; text: string; label: string }> = 
         <span v-if="h.payment" class="text-gray-500 text-[10px]"> ({{ h.payment }})</span>
         <span v-if="h.client" class="text-blue-600 text-[10px]"> · {{ h.client }}</span>
         <span v-if="h.ticket" class="text-gray-500 text-[10px] font-mono"> · {{ h.ticket }}</span>
+        <template v-if="h.type === 'vente' && h._id && figures[h._id]">
+          <span v-if="figures[h._id].margin === null" class="badge badge-gray ml-1" title="Aucun prix d'achat connu pour cette pièce">coût inconnu</span>
+          <span v-else class="badge ml-1" :class="figures[h._id].margin! < 0 ? 'badge-red' : 'badge-green'" title="Marge hors taxes, au coût figé à la vente">marge {{ formatPrice(figures[h._id].margin!) }} HT</span>
+        </template>
       </span>
       <span
         v-if="typeStyles[h.type]"
