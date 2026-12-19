@@ -49,6 +49,7 @@ const navItems = computed<NavItem[]>(() => [
   { to: '/planning', label: 'Atelier', icon: 'wrench', show: auth.isAdmin || auth.hasPerm('magasinier') || auth.hasPerm('responsable'), mode: 'mecanique' },
   { to: '/history', label: 'Historique', icon: 'history', show: true, mode: 'both' },
   { to: '/reporting', label: 'Reporting', icon: 'chart', show: auth.isAdmin, mode: 'both' },
+  { to: '/vehicules', label: 'Véhicules démontés', icon: 'key', show: auth.isAdmin || auth.hasPerm('responsable'), mode: 'piece' },
   { to: '/caisse', label: 'Caisse', icon: 'cash', show: auth.isAdmin, mode: 'both' },
   { to: '/multidiffusion', label: 'Multidiffusion', icon: 'broadcast', show: auth.isAdmin || auth.hasPerm('vendeur'), mode: 'piece' },
   { to: '/commandes', label: 'Commandes en ligne', icon: 'truck', show: auth.isAdmin || auth.hasPerm('vendeur'), mode: 'piece' },

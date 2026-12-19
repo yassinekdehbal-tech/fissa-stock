@@ -3,6 +3,7 @@ import { computed, ref, watch } from 'vue'
 import { useHistoryStore } from '@/stores/history'
 import { useStockStore } from '@/stores/stock'
 import { useMarginsStore } from '@/stores/margins'
+import { useVehiclesStore } from '@/stores/vehicles'
 import { useCategoriesStore } from '@/stores/categories'
 import StatCard from '@/components/ui/StatCard.vue'
 import { formatPrice } from '@/utils/format'
@@ -12,12 +13,13 @@ import type { MarginGroup, MarginLine } from '@/utils/margin'
 const history = useHistoryStore()
 const stock = useStockStore()
 const margins = useMarginsStore()
+const vehicles = useVehiclesStore()
 const categories = useCategoriesStore()
 
 // ---- Marges (administrateur et responsable)
 watch(
   () => [margins.canSee, history.entries.length] as const,
-  ([can]) => { if (can) void margins.load(true) },
+  ([can]) => { if (can) { void margins.load(true); void vehicles.load() } },
   { immediate: true },
 )
 const PERIODS = [
@@ -33,6 +35,12 @@ const marginLines = computed<MarginLine[]>(() => {
   return margins.lines.filter((l) => new Date(l.soldAt).getTime() >= since)
 })
 const marginTotal = computed(() => summarize(marginLines.value))
+/** Part du coût inconnu qui vient de pièces rattachées à un véhicule démonté : leur résultat se lit par véhicule. */
+const vehicleRevenueHT = computed(() =>
+  marginLines.value
+    .filter((l) => l.unitCost === null && l.pieceId !== null && vehicles.vehicleOf[l.pieceId])
+    .reduce((a, l) => a + lineFigures(l).revenueHT, 0),
+)
 const unknownShare = computed(() =>
   marginTotal.value.revenueHT > 0.005 ? Math.round((marginTotal.value.unknownRevenueHT / marginTotal.value.revenueHT) * 100) : 0,
 )
@@ -128,6 +136,14 @@ const chartMax = computed(() => Math.max(...months.value.map(m => m.ca), 1))
         </div>
         <p v-if="marginTotal.unknownRevenueHT > 0.005" class="text-[12px] text-orange-700 mb-3">
           {{ formatPrice(marginTotal.unknownRevenueHT) }} HT de ventes n'ont pas de prix d'achat connu : elles ne sont pas comptées dans la marge.
+          <template v-if="vehicleRevenueHT > 0.005">
+            Dont {{ formatPrice(vehicleRevenueHT) }} de pièces issues de véhicules démontés : leur résultat se lit
+            <router-link to="/vehicules" class="underline font-semibold">véhicule par véhicule</router-link>.
+          </template>
+          <template v-else-if="vehicles.canSee">
+            Pour les pièces d'occasion issues d'un démontage, le suivi se fait
+            <router-link to="/vehicules" class="underline font-semibold">par véhicule</router-link>.
+          </template>
         </p>
 
         <div class="grid grid-cols-1 md:grid-cols-3 gap-3.5 mb-3.5">
