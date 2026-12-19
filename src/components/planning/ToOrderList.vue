@@ -6,6 +6,7 @@ import { useStockStore } from '@/stores/stock'
 import { useSuppliersStore } from '@/stores/suppliers'
 import { useToast } from '@/composables/useToast'
 import { formatRef } from '@/utils/format'
+import { parseCost } from '@/stores/receipts'
 import AppIcon from '@/components/ui/AppIcon.vue'
 
 /**
@@ -80,9 +81,23 @@ function toggleOrdered(l: Line) {
   if (!l.part.id) return
   void run(() => planning.orderPart(l.part.id!, !l.part.orderedAt), l.part.orderedAt ? 'Coche « commandée » retirée' : 'Pièce notée comme commandée')
 }
+/** Ligne en cours de réception : son prix d'achat est demandé, sans être obligatoire. */
+const receivingId = ref('')
+const receiveCost = ref('')
 function receive(l: Line) {
   if (!l.part.id) return
-  void run(() => planning.receivePart(l.part.id!, l.missing), 'Pièce reçue : elle est tenue pour le chantier')
+  receivingId.value = l.part.id
+  receiveCost.value = ''
+}
+function confirmReceive(l: Line) {
+  if (!l.part.id) return
+  const raw = receiveCost.value.replace(',', '.').trim()
+  const cost = raw ? parseCost(raw) : null
+  if (raw && cost === null) { toast("Prix d'achat invalide", true); return }
+  void run(async () => {
+    await planning.receivePart(l.part.id!, l.missing, cost)
+    receivingId.value = ''
+  }, 'Pièce reçue : elle est tenue pour le chantier')
 }
 function reserve(l: Line) {
   if (!l.intervention._id) return
@@ -147,6 +162,15 @@ async function copyGroup(g: Group) {
             <button v-if="l.available > 0" type="button" class="btn btn-sm btn-primary" :disabled="busy" @click="reserve(l)">Réserver</button>
             <button v-if="!l.part.pieceId" type="button" class="btn btn-sm btn-primary" :disabled="busy" @click="receive(l)">Reçue</button>
             <button type="button" class="btn btn-sm btn-secondary" :disabled="busy" @click="toggleOrdered(l)">{{ l.part.orderedAt ? 'Pas commandée' : 'Commandée' }}</button>
+          </div>
+          <!-- Réception : le prix d'achat sert à la marge du chantier -->
+          <div v-if="receivingId === l.part.id" class="basis-full flex flex-wrap items-end gap-2 rounded-lg bg-amber-50 border border-amber-200 p-2">
+            <label class="block">
+              <span class="text-[11px] text-gray-600 block mb-0.5">Prix d'achat HT l'unité (facultatif)</span>
+              <input v-model="receiveCost" inputmode="decimal" class="input !w-32" placeholder="0,00" @keydown.enter.prevent="confirmReceive(l)">
+            </label>
+            <button type="button" class="btn btn-sm btn-primary" :disabled="busy" @click="confirmReceive(l)">Valider la réception</button>
+            <button type="button" class="btn btn-sm btn-secondary" :disabled="busy" @click="receivingId = ''">Annuler</button>
           </div>
         </div>
       </div>

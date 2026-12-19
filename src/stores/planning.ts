@@ -129,6 +129,7 @@ function translate(e: unknown): Error {
     [/doit etre accepte/, 'Le devis doit d’abord être accepté'],
     [/piece du stock/, 'Pièce du stock : réceptionnez-la sur sa fiche, puis réservez-la'],
     [/quantite recue invalide/, 'Quantité reçue invalide'],
+    [/prix d'achat invalide/, "Prix d'achat invalide"],
     [/quantite invalide/, 'Quantité invalide'],
     [/prix invalide/, 'Prix invalide'],
     [/designation obligatoire/, 'Désignation obligatoire pour une pièce hors stock'],
@@ -297,9 +298,13 @@ export const usePlanningStore = defineStore('planning', () => {
     await refreshAround()
   }
 
-  /** Pièce hors stock arrivée : elle est tenue pour le chantier. */
-  async function receivePart(partId: string, qty: number) {
-    const { error } = await supabase.rpc('intervention_part_receive', { p_part: partId, p_qty: qty })
+  /**
+   * Pièce hors stock arrivée : elle est tenue pour le chantier. Son prix
+   * d'achat HT, facultatif, sert au calcul de la marge du chantier.
+   */
+  async function receivePart(partId: string, qty: number, unitCost: number | null = null) {
+    const args = unitCost === null ? { p_part: partId, p_qty: qty } : { p_part: partId, p_qty: qty, p_unit_cost: unitCost }
+    const { error } = await supabase.rpc('intervention_part_receive', args)
     if (error) throw translate(error)
     await fetchAll()
   }
