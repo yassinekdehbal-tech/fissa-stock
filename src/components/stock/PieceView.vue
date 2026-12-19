@@ -15,6 +15,7 @@ import { useCategoriesStore } from '@/stores/categories'
 import { useReceiptsStore, parseCost } from '@/stores/receipts'
 import { useSupplierReturnsStore } from '@/stores/supplierReturns'
 import { usePlanningStore } from '@/stores/planning'
+import { useVehiclesStore } from '@/stores/vehicles'
 import ReturnToSupplierModal from '@/components/returns/ReturnToSupplierModal.vue'
 import { formatPrice } from '@/utils/format'
 import { SOURCE_LABELS } from '@/types'
@@ -30,10 +31,17 @@ const cart = useCartStore()
 const receipts = useReceiptsStore()
 const supplierReturns = useSupplierReturnsStore()
 const planning = usePlanningStore()
+const vehicles = useVehiclesStore()
 const { toast } = useToast()
 
 const piece = computed(() => stock.pieces.find(p => p._id === route.params.id))
 const canEdit = computed(() => auth.isAdmin || auth.hasPerm('magasinier'))
+// Véhicule démonté d'où vient la pièce : visible par l'administrateur et le responsable
+watch(() => vehicles.canSee, (can) => { if (can) void vehicles.load() }, { immediate: true })
+const donorVehicle = computed(() => {
+  const id = piece.value?._id ? vehicles.vehicleOf[piece.value._id] : undefined
+  return id ? vehicles.byId(id) : undefined
+})
 const canSell = computed(() => auth.hasPerm('vendeur'))
 const canPublish = computed(() => auth.isAdmin || auth.hasPerm('vendeur'))
 /** Prix d'achat et réceptions : réservés à ceux qui gèrent le stock et les comptes. */
@@ -184,6 +192,7 @@ function etatClass(etat: string) {
           <dt class="text-gray-500">État</dt><dd><span class="badge" :class="etatClass(piece.etat)">{{ piece.etat || '—' }}</span></dd>
           <dt class="text-gray-500">Provenance</dt><dd class="text-gray-900">{{ SOURCES[piece.source] || piece.source || '—' }}</dd>
           <template v-if="piece.donor"><dt class="text-gray-500">Donneur</dt><dd class="text-gray-900">{{ piece.donor }}</dd></template>
+          <template v-if="donorVehicle"><dt class="text-gray-500">Véhicule démonté</dt><dd><router-link :to="'/vehicules/' + donorVehicle.id" class="text-gray-900 underline">{{ donorVehicle.label }}<template v-if="donorVehicle.plate"> · {{ donorVehicle.plate }}</template></router-link></dd></template>
           <template v-if="piece.threshold"><dt class="text-gray-500">Seuil d'alerte</dt><dd class="text-gray-900">{{ piece.threshold }}</dd></template>
           <dt class="text-gray-500">Ajoutée le</dt><dd class="text-gray-900">{{ piece.added ? new Date(piece.added).toLocaleDateString('fr-FR') : '—' }}</dd>
         </dl>
