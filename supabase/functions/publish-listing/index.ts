@@ -89,7 +89,8 @@ Deno.serve(async (req: Request) => {
     await admin
       .from('publications')
       .upsert(
-        { piece_id: pieceId, channel_id: channelId, org_id: profile!.org_id, status, updated_at: new Date().toISOString(), ...extra },
+        // Publier ou retirer à la main solde toute synchronisation en attente
+        { piece_id: pieceId, channel_id: channelId, org_id: profile!.org_id, status, sync_pending: false, sync_attempts: 0, updated_at: new Date().toISOString(), ...extra },
         { onConflict: 'piece_id,channel_id' },
       )
   }

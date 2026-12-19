@@ -48,6 +48,17 @@ function status(c: Channel) {
 function isManual(c: Channel) {
   return c.integration !== 'api'
 }
+/** En ligne alors que la pièce n'est plus vendable : l'annonce doit disparaître. */
+function mustGo(c: Channel) {
+  return status(c)?.status === 'published' && !sellable.value
+}
+function badgeFor(c: Channel): { label: string; cls: string } | null {
+  const s = status(c)
+  if (!s) return null
+  if (mustGo(c)) return isManual(c) ? { label: 'À retirer', cls: 'badge-red' } : { label: s.errorMsg ? 'Retrait en échec' : 'Retrait en cours', cls: s.errorMsg ? 'badge-red' : 'badge-amber' }
+  if (s.status === 'published' && s.syncPending && !isManual(c)) return { label: s.errorMsg ? 'Mise à jour en échec' : 'Mise à jour en cours', cls: s.errorMsg ? 'badge-red' : 'badge-amber' }
+  return statusStyle[s.status] ?? null
+}
 
 // --- Publier -----------------------------------------------------------
 const depositOpen = ref(false)
@@ -124,7 +135,7 @@ async function confirmSold() {
     })
     await stock.fetchAll()
     soldOpen.value = false
-    toast(`✓ Vente ${soldChannel.value.label} enregistrée : stock à 0, autres canaux retirés`)
+    toast(`✓ Vente ${soldChannel.value.label} enregistrée, stock mis à jour`)
   } catch (e) {
     toast('Erreur : ' + (e instanceof Error ? e.message : String(e)), true)
   } finally {
@@ -173,13 +184,13 @@ const paymentLabel: Record<string, string> = { pending: 'Paiement en attente', p
         <div class="flex items-center gap-1.5 min-w-0" :class="compact ? '' : 'flex-1'">
           <span class="font-semibold text-gray-900 truncate" :class="compact ? 'text-[11px]' : 'text-[13px]'">{{ c.label }}</span>
           <span v-if="!compact" class="badge" :class="integrationBadge[c.integration]?.cls">{{ integrationBadge[c.integration]?.label }}</span>
-          <span v-if="status(c)" class="badge" :class="statusStyle[status(c)!.status]?.cls" :title="status(c)!.errorMsg || ''">{{ statusStyle[status(c)!.status]?.label }}</span>
+          <span v-if="badgeFor(c)" class="badge" :class="badgeFor(c)!.cls" :title="status(c)!.errorMsg || ''">{{ badgeFor(c)!.label }}</span>
           <a v-if="status(c)?.url" :href="status(c)!.url!" target="_blank" rel="noopener" class="icon-btn" title="Voir l'annonce"><AppIcon name="arrow-up-right" class="w-3.5 h-3.5" /></a>
         </div>
         <div v-if="canPublish" class="flex items-center gap-1 shrink-0">
           <template v-if="status(c)?.status === 'published'">
-            <button class="btn btn-secondary btn-sm" :disabled="busy === c.id || !sellable" @click="startSold(c)" title="La pièce a été vendue sur ce canal">Vendue ici</button>
-            <button class="btn btn-ghost btn-sm text-red-600" :disabled="busy === c.id" @click="doDelist(c)">{{ busy === c.id ? '…' : 'Retirer' }}</button>
+            <button v-if="sellable" class="btn btn-secondary btn-sm" :disabled="busy === c.id" @click="startSold(c)" title="La pièce a été vendue sur ce canal">Vendue ici</button>
+            <button class="btn btn-ghost btn-sm text-red-600" :disabled="busy === c.id" @click="doDelist(c)" :title="mustGo(c) && isManual(c) ? 'À cliquer une fois l\'annonce supprimée sur la plateforme' : ''">{{ busy === c.id ? '…' : mustGo(c) ? (isManual(c) ? 'Annonce retirée' : 'Retirer maintenant') : 'Retirer' }}</button>
           </template>
           <template v-else-if="status(c)?.status === 'sold'">
             <span class="text-[11px] text-gray-500">Vendue sur ce canal</span>
@@ -190,10 +201,11 @@ const paymentLabel: Record<string, string> = { pending: 'Paiement en attente', p
             </button>
           </template>
         </div>
-        <div v-if="!compact && status(c)?.status === 'error' && status(c)?.errorMsg" class="basis-full text-[11px] text-red-600 leading-snug">{{ status(c)!.errorMsg }}</div>
+        <div v-if="!compact && status(c)?.errorMsg && (status(c)?.status === 'error' || status(c)?.status === 'published')" class="basis-full text-[11px] text-red-600 leading-snug">{{ status(c)!.errorMsg }}</div>
+        <div v-else-if="!compact && mustGo(c) && isManual(c)" class="basis-full text-[11px] text-red-600 leading-snug">La pièce n'est plus en stock : supprimez l'annonce sur {{ c.label }}, puis cliquez « Annonce retirée ».</div>
       </div>
     </div>
-    <p v-if="!compact && !sellable && pub.activeChannels.length" class="text-[11px] text-gray-500">Pièce archivée ou sans stock : publication impossible.</p>
+    <p v-if="!compact && !sellable && pub.activeChannels.length" class="text-[11px] text-gray-500">Pièce archivée ou sans stock : publication impossible. Son annonce eBay est retirée automatiquement.</p>
 
     <!-- Commandes liées à la pièce -->
     <div v-if="!compact && pieceOrders.length" class="space-y-1.5">
@@ -211,7 +223,7 @@ const paymentLabel: Record<string, string> = { pending: 'Paiement en attente', p
     <BaseModal :title="depositChannel ? 'Annonce déposée sur ' + depositChannel.label : 'Annonce déposée'" :open="depositOpen" @close="depositOpen = false" max-width="440px">
       <p class="text-[12px] text-gray-500 mb-3 leading-snug">
         {{ depositChannel?.label }} n'a pas d'API de dépôt : publiez l'annonce sur la plateforme, puis collez ici son lien
-        pour la suivre depuis FISSA STOCK (retrait automatique dès que la pièce est vendue ailleurs).
+        pour la suivre depuis FISSA STOCK : dès que la pièce n'est plus en stock, l'annonce est signalée « à retirer ».
       </p>
       <div class="space-y-2">
         <div class="flex flex-col gap-1"><label class="label">Lien de l'annonce</label><input v-model="depositUrl" type="url" placeholder="https://www.leboncoin.fr/…" class="input"></div>
@@ -226,8 +238,8 @@ const paymentLabel: Record<string, string> = { pending: 'Paiement en attente', p
     <!-- Vente constatée sur un canal -->
     <BaseModal :title="soldChannel ? 'Vendue sur ' + soldChannel.label : 'Vendue'" :open="soldOpen" @close="soldOpen = false" max-width="460px">
       <p class="text-[12px] text-gray-500 mb-3 leading-snug">
-        Le stock de <span class="font-mono font-semibold text-gray-800">{{ piece.ref }}</span> passe à 0, l'annonce est retirée des autres canaux
-        et une commande à expédier est créée.
+        Le stock de <span class="font-mono font-semibold text-gray-800">{{ piece.ref }}</span> baisse de 1 et une commande à expédier est créée.
+        Au dernier exemplaire, l'annonce eBay est retirée toute seule et les annonces déposées à la main sont signalées « à retirer ».
       </p>
       <div class="grid grid-cols-2 gap-2">
         <div class="flex flex-col gap-1"><label class="label">Prix de vente (€)</label><input v-model.number="sale.prix" type="number" step="0.01" min="0" inputmode="decimal" class="input"></div>

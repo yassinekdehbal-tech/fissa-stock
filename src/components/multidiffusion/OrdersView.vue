@@ -122,7 +122,7 @@ async function sync() {
   try {
     const r = await pub.syncOrders()
     if (!r.ok) toast(r.message || 'Synchronisation impossible', true)
-    else toast(`eBay : ${r.imported} commande(s) importée(s)` + (r.skipped ? `, ${r.skipped} ignorée(s)` : '') + (r.message ? ' — ' + r.message : ''))
+    else toast(`eBay : ${r.imported} nouvelle(s) commande(s)` + (r.skipped ? `, ${r.skipped} non reconnue(s)` : '') + (r.message ? ' · ' + r.message : ''))
   } catch (e) {
     toast('Erreur : ' + (e instanceof Error ? e.message : String(e)), true)
   } finally {
@@ -170,7 +170,7 @@ async function sync() {
     <div v-else-if="!list.length" class="card text-center py-12 text-gray-500 text-sm">
       <AppIcon name="truck" class="w-8 h-8 mx-auto text-gray-300 mb-2" />
       Aucune commande {{ tab === 'to_ship' ? 'à expédier' : '' }}.
-      <div class="text-[12px] text-gray-400 mt-1">Les ventes eBay arrivent par synchronisation ; les ventes LeBonCoin / Facebook se saisissent depuis la fiche pièce (« Vendue ici »).</div>
+      <div class="text-[12px] text-gray-400 mt-1">Les ventes eBay arrivent toutes seules, toutes les 10 minutes ; les ventes LeBonCoin / Facebook se saisissent depuis la fiche pièce (« Vendue ici »).</div>
     </div>
 
     <div v-else class="space-y-2">
