@@ -92,6 +92,7 @@ function setCondition(c: PieceCondition) {
   form.value.etat = c === 'neuve' ? 'Neuf' : 'Bon état'
   if (c === 'neuve') form.value.donor = ''
   else form.value.supplier = ''
+  if (c === 'neuve') salePrice.value = form.value.price > 0 ? form.value.price : ''
 }
 const sourceOptions = computed(() => SOURCES_BY_CONDITION[form.value.condition])
 const photoSlots = computed(() => PHOTO_SLOTS[form.value.condition])
@@ -117,6 +118,7 @@ function clearForm() {
   }
   step.value = 1
   costUnknown.value = false
+  salePrice.value = ''
   duplicateAccepted.value = false
   labelReads.value = []
   labelError.value = ''
@@ -184,6 +186,9 @@ const packScanOpen = ref(false)
 const costUnknown = ref(false)
 const duplicateAccepted = ref(false)
 const lastSaved = ref<Piece | null>(null)
+/** Prix de vente du parcours court : champ vide tant que rien n'est saisi (et non « 0 »). */
+const salePrice = ref<number | ''>('')
+watch(salePrice, (v) => { if (short.value) form.value.price = parseCost(v) ?? 0 })
 
 const hasPackageCode = computed(() => !!(form.value.ean.trim() || form.value.supplierRef.trim()))
 /** Marquage réellement appliqué à l'enregistrement. */
@@ -201,15 +206,18 @@ function applyPackageCode(code: string) {
   else form.value.supplierRef = c
 }
 
-/** Pièce déjà en stock portant ce code : on réceptionne au lieu de créer un doublon. */
-const existing = computed(() => {
+function packageMatch(pieces: Piece[]): Piece | undefined {
   if (!short.value) return undefined
   for (const v of [form.value.ean, form.value.supplierRef]) {
-    const p = v.trim() ? findExact(stock.pieces, v) : undefined
+    const p = v.trim() ? findExact(pieces, v) : undefined
     if (p) return p
   }
   return undefined
-})
+}
+/** Pièce déjà en stock portant ce code : on réceptionne au lieu de créer un doublon. */
+const existing = computed(() => packageMatch(stock.activePieces))
+/** Même code sur une pièce archivée : simple information, l'enregistrement reste possible. */
+const archivedMatch = computed(() => (existing.value ? undefined : packageMatch(stock.archivedPieces)))
 watch(() => [form.value.ean, form.value.supplierRef], () => { duplicateAccepted.value = false })
 
 // Étiquette sans code-barres : photo, puis lecture du texte imprimé
@@ -465,6 +473,9 @@ function printFromHandwritten() {
             <span v-else class="text-[12px] text-gray-600 self-center">Une nouvelle fiche sera créée.</span>
           </div>
         </div>
+        <div v-else-if="archivedMatch" class="rounded-xl border border-gray-200 bg-gray-50 p-3 text-[13px] text-gray-700 leading-snug">
+          Ce code est celui d'une pièce archivée : {{ formatRef(archivedMatch.ref) }}, {{ archivedMatch.name }}. Vous pouvez enregistrer une nouvelle fiche, ou <router-link :to="'/piece/' + archivedMatch._id" class="underline font-semibold text-gray-900">rouvrir l'ancienne</router-link>.
+        </div>
       </div>
 
       <!-- 2. La pièce -->
@@ -502,7 +513,7 @@ function printFromHandwritten() {
           </div>
           <div class="flex flex-col gap-1">
             <label class="label">Prix de vente TTC (€) <span class="text-red-500">*</span></label>
-            <input v-model.number="form.price" type="number" step="0.01" min="0" inputmode="decimal" placeholder="0.00" class="input">
+            <input v-model="salePrice" type="number" step="0.01" min="0" inputmode="decimal" placeholder="0.00" class="input">
           </div>
         </div>
         <div v-if="margin" class="rounded-lg px-3 py-2 text-[13px]" :class="margin.value < 0 ? 'bg-red-50 text-red-700' : 'bg-green-50 text-green-700'">
