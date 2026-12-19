@@ -266,6 +266,38 @@ export async function withdrawPiece(piece: PieceRow, channelConfig: unknown): Pr
   await ebayFetch(`/sell/inventory/v1/offer/${offer.offerId}/withdraw`, { method: 'POST', marketplaceId: cfg.marketplaceId })
 }
 
+/**
+ * Aligne l'annonce en ligne sur la fiche : quantité en stock et prix.
+ * Renvoie 'absent' si eBay n'a plus d'annonce en ligne pour cette pièce
+ * (déjà vendue ou retirée là-bas), 'updated' sinon.
+ */
+export async function syncPriceQuantity(piece: PieceRow, channelConfig: unknown): Promise<'updated' | 'absent'> {
+  const cfg = readConfig(channelConfig)
+  const sku = skuFor(piece)
+  const offer = await findOffer(sku, cfg)
+  if (!offer || offer.status !== 'PUBLISHED') return 'absent'
+  const quantity = Math.max(1, Math.floor(Number(piece.qty) || 1))
+  const { data } = await ebayFetch('/sell/inventory/v1/bulk_update_price_quantity', {
+    method: 'POST',
+    marketplaceId: cfg.marketplaceId,
+    body: JSON.stringify({
+      requests: [{
+        sku,
+        shipToLocationAvailability: { quantity },
+        offers: [{ offerId: offer.offerId, availableQuantity: quantity, price: { value: Number(piece.price).toFixed(2), currency: 'EUR' } }],
+      }],
+    }),
+  })
+  // eBay répond 200 même si une ligne est refusée : le détail est par ligne.
+  const rows = (data.responses as { statusCode?: number; errors?: { message?: string; longMessage?: string }[] }[] | undefined) ?? []
+  const bad = rows.find((r) => Number(r.statusCode) >= 400 || (r.errors?.length ?? 0) > 0)
+  if (bad) {
+    const msg = (bad.errors ?? []).map((e) => e.longMessage || e.message).filter(Boolean).join(' · ') || `HTTP ${bad.statusCode}`
+    throw new EbayError(Number(bad.statusCode) || 400, 'eBay : ' + msg)
+  }
+  return 'updated'
+}
+
 // --- Configuration du compte vendeur (Account / Inventory location) ---------
 export interface PolicySummary { id: string; name: string }
 export interface SellerSetup {
@@ -334,6 +366,7 @@ export interface EbayOrder {
   creationDate: string
   orderPaymentStatus?: string
   orderFulfillmentStatus?: string
+  cancelStatus?: { cancelState?: string }
   buyer?: { username?: string }
   pricingSummary?: { total?: { value: string } }
   lineItems: EbayLineItem[]

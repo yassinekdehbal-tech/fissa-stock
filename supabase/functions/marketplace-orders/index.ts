@@ -3,10 +3,12 @@
 // Actions (utilisateur authentifié, admin ou vendeur) :
 //   - { action: 'sync' }
 //       Récupère les commandes eBay (Fulfillment API) des 30 derniers jours et les
-//       enregistre via `record_marketplace_sale` (idempotent) : stock à 0, délistage
-//       des autres canaux, ligne `marketplace_orders` avec acheteur / montant /
-//       statut de paiement eBay. À lancer depuis l'écran « Commandes » (bouton
-//       Synchroniser) ; un cron Supabase peut l'appeler toutes les heures.
+//       enregistre via `record_marketplace_sale` (idempotent) : le stock baisse de
+//       la quantité vendue, ligne `marketplace_orders` avec acheteur / montant /
+//       statut de paiement eBay. Traite ensuite les annonces « à synchroniser »
+//       (retrait, quantité, prix). Bouton « Synchroniser eBay » de l'écran
+//       Commandes ; la même chose tourne seule toutes les 10 minutes
+//       (fonction `marketplace-sync`).
 //   - { action: 'ship', orderId, carrier, trackingNumber }
 //       Marque la commande expédiée et, pour eBay, déclare le n° de suivi à
 //       l'acheteur (createShippingFulfillment).
@@ -16,7 +18,8 @@
 //       (adresse de l'organisation) et enregistre le tout dans
 //       sales_channels.config du canal eBay. Renvoie ce qui reste à faire.
 import { createClient } from 'jsr:@supabase/supabase-js@2'
-import { ebayConfigured, fetchOrders, shipToText, createShippingFulfillment, readSellerSetup, optInBusinessPolicies, createLocation, readConfig, missingForPublish } from '../_shared/ebay.ts'
+import { ebayConfigured, createShippingFulfillment, readSellerSetup, optInBusinessPolicies, createLocation, readConfig, missingForPublish } from '../_shared/ebay.ts'
+import { importEbayOrders, pushPending } from '../_shared/marketplace-sync.ts'
 
 const cors: Record<string, string> = {
   'Access-Control-Allow-Origin': '*',
@@ -106,49 +109,10 @@ Deno.serve(async (req: Request) => {
     if (!ebayChannel?.active) return json({ ok: true, imported: 0, skipped: 0, message: 'Canal eBay inactif' })
     if (!ebayConfigured()) return json({ ok: false, imported: 0, skipped: 0, message: 'eBay non configuré (jeton manquant)' }, 200)
 
-    const since = new Date(Date.now() - 30 * 86400000)
-    let orders
-    try {
-      orders = await fetchOrders(since)
-    } catch (e) {
-      return json({ ok: false, imported: 0, skipped: 0, message: (e as Error).message }, 200)
-    }
-
-    const { data: pubs } = await admin.from('publications').select('piece_id, external_id').eq('channel_id', ebayChannel.id).not('external_id', 'is', null)
-    const byListing = new Map<string, string>()
-    for (const p of pubs ?? []) byListing.set(String(p.external_id), p.piece_id as string)
-
-    let imported = 0
-    let skipped = 0
-    const unknown: string[] = []
-    for (const o of orders) {
-      const ship = shipToText(o)
-      for (const li of o.lineItems ?? []) {
-        let pieceId = li.legacyItemId ? byListing.get(li.legacyItemId) : undefined
-        if (!pieceId && li.sku) {
-          const { data: p } = await admin.from('pieces').select('id').eq('org_id', orgId).eq('ref', li.sku).maybeSingle()
-          pieceId = p?.id
-        }
-        if (!pieceId) { unknown.push(`${o.orderId} / ${li.sku ?? li.legacyItemId ?? li.title ?? '?'}`); skipped++; continue }
-        const qty = Math.max(1, Number(li.quantity) || 1)
-        const cost = Number(li.lineItemCost?.value ?? li.total?.value ?? 0)
-        const { error } = await admin.rpc('record_marketplace_sale', {
-          p_piece: pieceId,
-          p_channel: 'ebay',
-          p_prix: cost > 0 ? Math.round((cost / qty) * 100) / 100 : null,
-          p_external_order_id: o.orderId,
-          p_external_line_item_id: li.lineItemId,
-          p_buyer_name: ship.name,
-          p_buyer_address: ship.address,
-          p_buyer_contact: ship.contact,
-          p_qty: qty,
-          p_paid: o.orderPaymentStatus === 'PAID',
-          p_notes: `Commande eBay ${o.orderId}`,
-        })
-        if (error) { skipped++; unknown.push(`${o.orderId} : ${error.message}`) } else imported++
-      }
-    }
-    return json({ ok: true, imported, skipped, unknown, total: orders.length })
+    const orders = await importEbayOrders(admin, orgId, ebayChannel.id as string)
+    // Commandes illisibles : on ne pousse aucune quantité vers eBay, seulement les retraits.
+    const push = await pushPending(admin, orgId, !orders.ok)
+    return json({ ...orders, push })
   }
 
   // ---------------------------------------------------------------- ship

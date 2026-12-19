@@ -43,6 +43,27 @@ const pieces = computed<Piece[]>(() => {
 
 const onlineCount = computed(() => stock.activePieces.filter((p) => p.qty > 0 && pub.liveChannels(p._id!).length > 0).length)
 
+/** Annonces encore en ligne pour des pièces qui ne sont plus en stock (vendues, posées, archivées). */
+const toRemove = computed(() =>
+  pub.publications
+    .filter((x) => x.status === 'published')
+    .map((x) => ({ publication: x, piece: stock.pieces.find((p) => p._id === x.pieceId), channel: pub.channelById(x.channelId) }))
+    .filter((r): r is { publication: typeof r.publication; piece: Piece; channel: Channel } => !!r.piece && !!r.channel && (r.piece.archived || r.piece.qty <= 0)),
+)
+const removing = ref<string | null>(null)
+async function removeNow(pieceId: string, c: Channel) {
+  removing.value = pieceId + c.id
+  try {
+    const r = await pub.delist(pieceId, c.id)
+    if (r.ok) toast(c.integration === 'api' ? `Retiré de ${c.label}` : `${c.label} : annonce notée retirée`)
+    else toast(r.message || 'Retrait impossible', true)
+  } catch (e) {
+    toast('Erreur de retrait : ' + (e instanceof Error ? e.message : String(e)), true)
+  } finally {
+    removing.value = null
+  }
+}
+
 async function toggleChannel(c: Channel) {
   await pub.setChannelActive(c.id, !c.active)
   toast(c.active ? `${c.label} désactivé` : `${c.label} activé`)
@@ -84,8 +105,27 @@ async function setupEbay() {
     <div class="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-gray-700 leading-relaxed">
       Un canal « API » (eBay) publie pour de vrai une fois ses accès configurés (Supabase → Edge Functions → Secrets) ;
       sans accès, la publication reste en <span class="text-red-600">Erreur</span> avec le détail de ce qui manque.
-      Les canaux « Dépôt manuel » (LeBonCoin, Facebook…) servent à suivre les annonces déposées à la main :
-      dès qu'une pièce est vendue quelque part, elle est retirée partout.
+      Les canaux « Dépôt manuel » (LeBonCoin, Facebook…) servent à suivre les annonces déposées à la main.
+      Dès qu'une pièce n'est plus en stock (caisse, atelier, archivage, vente sur un autre canal), son annonce eBay est retirée
+      toute seule ; les annonces déposées à la main sont signalées ici, à supprimer sur la plateforme.
+    </div>
+
+    <!-- Annonces encore en ligne pour des pièces sorties du stock -->
+    <div v-if="toRemove.length" class="card p-4 border-red-200 space-y-2">
+      <div class="card-title mb-0 text-red-700">Annonces à retirer <span class="text-gray-400 font-normal">· {{ toRemove.length }}</span></div>
+      <div class="text-[11px] text-gray-500">Ces pièces ne sont plus en stock mais leur annonce est encore en ligne.</div>
+      <div v-for="r in toRemove" :key="r.publication.id" class="flex items-center gap-2 flex-wrap bg-red-50 border border-red-200 rounded-lg px-3 py-2">
+        <router-link :to="`/piece/${r.piece._id}`" class="badge-ref shrink-0 hover:underline">{{ r.piece.ref }}</router-link>
+        <span class="text-gray-900 text-xs truncate flex-1 min-w-[120px]">{{ r.piece.name }}</span>
+        <span class="text-[11px] font-semibold text-gray-900 shrink-0">{{ r.channel.label }}</span>
+        <a v-if="r.publication.url" :href="r.publication.url" target="_blank" rel="noopener" class="icon-btn" title="Voir l'annonce"><AppIcon name="arrow-up-right" class="w-3.5 h-3.5" /></a>
+        <span v-if="r.channel.integration === 'api'" class="badge shrink-0" :class="r.publication.errorMsg ? 'badge-red' : 'badge-amber'">{{ r.publication.errorMsg ? 'Retrait en échec' : 'Retrait en cours' }}</span>
+        <span v-else class="badge badge-red shrink-0">À supprimer sur {{ r.channel.label }}</span>
+        <button class="btn btn-secondary btn-sm shrink-0" :disabled="removing === r.piece._id + r.channel.id" @click="removeNow(r.piece._id!, r.channel)">
+          {{ removing === r.piece._id + r.channel.id ? '…' : r.channel.integration === 'api' ? 'Retirer maintenant' : 'Annonce retirée' }}
+        </button>
+        <div v-if="r.publication.errorMsg" class="basis-full text-[11px] text-red-600 leading-snug">{{ r.publication.errorMsg }}</div>
+      </div>
     </div>
 
     <!-- Channels -->

@@ -6,7 +6,8 @@ Objectif : référencer une pièce **une seule fois** dans FISSA STOCK, la mettr
 
 1. **Fin de référencement** (`/add`) : après l'enregistrement et le marquage (étiquette ou référence écrite), une étape **« Mettre en ligne »** propose de publier la pièce sur chaque canal actif. Bouton « Plus tard » si on ne publie pas tout de suite.
 2. **Pièce déjà enregistrée** : la fiche pièce (`/piece/:id`) contient un bloc **« Mise en ligne »** avec le même panneau (publier / retirer / vendue ici) et les commandes liées à la pièce. L'écran **Multidiffusion** (`/multidiffusion`) donne la vue d'ensemble de toutes les pièces.
-3. **Vente** : la pièce passe à **0 en stock**, un mouvement `vente-marketplace` est tracé, l'annonce est **retirée des autres canaux**, et une **commande** apparaît dans **« Commandes en ligne »** (`/commandes`).
+3. **Vente en ligne** : le stock **baisse de la quantité vendue**, un mouvement `vente-marketplace` est tracé et une **commande** apparaît dans **« Commandes en ligne »** (`/commandes`). Les commandes eBay arrivent toutes seules, toutes les 10 minutes.
+   **Pièce sortie du stock autrement** (caisse, atelier, archivage, vente sur un autre canal) : son annonce eBay est **retirée toute seule** ; une annonce déposée à la main est **signalée « à retirer »** (écran Multidiffusion, bloc « Annonces à retirer »). Voir § Anti-survente.
 4. **Expédition** : depuis `/commandes`, « Expédier » = transporteur + n° de suivi. Pour eBay, le suivi est **transmis à l'acheteur** automatiquement. Puis « Marquer livrée ».
 5. **Encaissement** : réalisé par la marketplace (eBay, OVOKO…), qui reverse ensuite le montant. L'app suit l'état **Paiement en attente / Payée / Remboursée** (automatique pour eBay, manuel pour les autres) et affiche le total encaissé du mois.
 
@@ -29,10 +30,12 @@ Le canal **Boutique en ligne FISSA** (catalogue public `/boutique`, sans commiss
 - **Store** `src/stores/publications.ts` : canaux, publications, commandes (temps réel), actions `publish`, `delist`, `recordSale`, `ship`, `setDelivered`, `setPaid`, `syncOrders`.
 - **Base** :
   - table `marketplace_orders` (migration `20261118700001_marketplace_orders.sql`), RLS par organisation, écriture admin/vendeur ;
-  - RPC `record_marketplace_sale(piece, canal, prix, n° commande, n° ligne, acheteur…)` : **idempotente** (un même n° de commande n'est traité qu'une fois), appelle `mark_piece_sold` (stock à 0 + mouvement + délistage) puis crée la commande.
+  - RPC `record_marketplace_sale(piece, canal, prix, n° commande, n° ligne, acheteur…)` : **idempotente** (un même n° de commande n'est traité qu'une fois), appelle `mark_piece_sold` (stock baissé de la quantité vendue + mouvement) puis crée la commande ; si le stock n'y est plus, la commande est gardée avec une note **SURVENTE** ;
+  - anti-survente (migration `20261221900001_multidiffusion_anti_survente.sql`) : voir § Anti-survente.
 - **Fonctions Edge** (déployées) :
   - `publish-listing` : publie / retire (eBay réel ; dépôt manuel tracé avec URL ; API sans connecteur → erreur explicite).
-  - `marketplace-orders` : `sync` (import des commandes eBay des 30 derniers jours, statut de paiement) et `ship` (expédition + n° de suivi transmis à eBay).
+  - `marketplace-orders` : `sync` (import des commandes eBay des 30 derniers jours, statut de paiement, puis annonces à synchroniser) et `ship` (expédition + n° de suivi transmis à eBay).
+  - `marketplace-sync` : la même synchronisation, sans utilisateur, réveillée par la base (à déployer avec `--no-verify-jwt`, protégée par un secret gardé en base).
   - `marketplace-webhook` : réception d'une vente (OVOKO, connecteur LeBonCoin, …) → `record_marketplace_sale`.
   - `product-feed` : flux produit public (Google Shopping XML / CSV) des pièces publiables.
 
@@ -55,7 +58,24 @@ Le canal **Boutique en ligne FISSA** (catalogue public `/boutique`, sans commiss
      "merchantLocationKey": "…" }
    ```
    Les politiques (livraison, paiement, retour) et le lieu d'expédition se créent une fois dans le compte vendeur eBay (ou via l'API Account). Tant qu'il manque quelque chose, le statut « Erreur » liste précisément ce qui manque.
-4. Activer le canal eBay dans Multidiffusion. Publier une pièce de test. Les ventes remontent par « Synchroniser eBay » (écran Commandes) ; pour automatiser, programmer un appel horaire de `marketplace-orders` (`{ "action": "sync" }`) avec `pg_cron` + `pg_net` ou un cron externe.
+4. Activer le canal eBay dans Multidiffusion. Publier une pièce de test. Les ventes remontent toutes seules toutes les 10 minutes, ou tout de suite par « Synchroniser eBay » (écran Commandes).
+
+## Anti-survente
+
+Règle : **le stock de FISSA STOCK fait foi**, et une annonce en ligne le suit.
+
+- **Déclencheur en base** (`trg_pieces_publications_sync`) : dès que la quantité, le prix ou l'archivage d'une pièce change, ses annonces « en ligne » passent `sync_pending = true`. Tous les chemins sont couverts sans code côté écran : caisse, pose à l'atelier, archivage, correction de stock, retour fournisseur, vente sur un autre canal.
+- **Traitement** (`_shared/marketplace-sync.ts`, fonction `pushPending`) :
+  - pièce archivée ou à 0 → **retrait** de l'annonce eBay, statut « Retiré » ;
+  - pièce encore en stock → **quantité et prix** poussés vers eBay (`bulk_update_price_quantity`) ;
+  - échec eBay → l'annonce reste « en ligne » et « à synchroniser », le message s'affiche (« Retrait en échec »), reprise au passage suivant ;
+  - canal à dépôt manuel → rien d'automatique : l'annonce reste signalée « À retirer » jusqu'au clic « Annonce retirée ».
+- **Quand** : tout de suite (le déclencheur réveille `marketplace-sync` par `pg_net`), puis toutes les 10 minutes en rattrapage (`pg_cron`, tâche `marketplace-sync`, migration `20261221900002_multidiffusion_cron.sql`). Tant que le canal eBay est inactif, rien n'est appelé.
+- **Ordre** : les commandes eBay sont importées **avant** toute mise à jour de quantité. Si eBay ne répond pas pour les commandes, seuls les retraits sont faits.
+- **Commandes annulées ou remboursées sur eBay** : ignorées si elles arrivent déjà annulées ; sinon la commande locale passe « Annulée » / « Remboursée » avec un rappel. **Le stock n'est jamais remis tout seul.**
+- **Secret de l'appel planifié** : tiré au hasard en base (`internal_settings`, table fermée à l'application), vérifié par `internal_cron_check`. Il n'existe ni dans le dépôt ni dans les secrets Supabase.
+
+Tests : `node supabase/tests/multidiffusion.test.mjs` (base) et `supabase/tests/marketplace-sync.test.ts` (faux eBay, avec Deno). Aucun ne remplace un essai réel avec un compte vendeur.
 
 ## OVOKO : comment obtenir le connecteur
 
@@ -76,7 +96,8 @@ Marche à suivre :
 
 - Connecteur de dépôt **OVOKO** : bloqué tant qu'OVOKO n'a pas fourni l'accès API (voir § OVOKO).
 - Choisir un **connecteur LeBonCoin** tiers (AllYouCanPost / X-Studio…) si le dépôt manuel devient trop lourd.
-- **Cron** de synchronisation eBay (aujourd'hui bouton manuel).
+- **Essai réel** du circuit eBay (publication, vente au comptoir puis retrait, commande, suivi) : impossible tant que le compte vendeur eBay n'existe pas.
+- eBay : annulation, retour et remboursement se font sur eBay ; frais et versements ne sont pas lus ; un seul tarif d'expédition ; pas de table de compatibilité véhicule.
 - Paiement en ligne de la boutique FISSA (Stripe) si on veut encaisser en direct sans marketplace.
 
 ## Références

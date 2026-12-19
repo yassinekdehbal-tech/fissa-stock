@@ -1264,6 +1264,7 @@ export type Database = {
           p_channel?: Database['public']['Enums']['channel_key']
           p_piece: string
           p_prix?: number
+          p_qty?: number
         }
         Returns: undefined
       }

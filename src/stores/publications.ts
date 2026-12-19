@@ -21,6 +21,8 @@ export interface Publication {
   url: string | null
   errorMsg: string | null
   datePublished: string | null
+  /** Stock, prix ou archivage de la pièce modifié : annonce à retirer ou à mettre à jour. */
+  syncPending: boolean
 }
 
 export type OrderPaymentStatus = 'pending' | 'paid' | 'refunded'
@@ -68,9 +70,11 @@ export interface ManualSale {
  * - `publications` : l'état de chaque pièce sur chaque canal.
  * - `orders` : les ventes en ligne (acheteur, paiement, expédition).
  * La publication réelle passe par la fonction Edge `publish-listing` (connecteur
- * eBay ; dépôt manuel tracé pour les autres). L'anti-survente est gérée en base
- * (`record_marketplace_sale` → `mark_piece_sold`), déclenchée par le webhook, la
- * synchro eBay (`marketplace-orders`) ou une vente saisie à la main.
+ * eBay ; dépôt manuel tracé pour les autres). L'anti-survente part de la base :
+ * dès que le stock, le prix ou l'archivage d'une pièce en ligne change (caisse,
+ * atelier, vente sur un canal…), ses annonces sont marquées `syncPending` et la
+ * fonction `marketplace-sync` retire ou met à jour l'annonce eBay. Les annonces
+ * déposées à la main restent signalées « à retirer ».
  */
 export const usePublicationsStore = defineStore('publications', () => {
   const channels = ref<Channel[]>([])
@@ -148,6 +152,7 @@ export const usePublicationsStore = defineStore('publications', () => {
       url: (p.url as string) ?? null,
       errorMsg: (p.error_msg as string) ?? null,
       datePublished: (p.date_published as string) ?? null,
+      syncPending: !!p.sync_pending,
     }))
     orders.value = ((ord as Record<string, unknown>[]) ?? []).map(rowToOrder)
     loading.value = false
@@ -203,8 +208,9 @@ export const usePublicationsStore = defineStore('publications', () => {
   }
 
   /**
-   * Vente saisie à la main (LeBonCoin, Facebook… ou webhook manqué) :
-   * stock à 0, délistage des autres canaux, commande à expédier.
+   * Vente saisie à la main (LeBonCoin, Facebook… ou webhook manqué) : le stock
+   * baisse de la quantité vendue, une commande à expédier est créée ; au dernier
+   * exemplaire, les annonces des autres canaux sont à retirer.
    */
   async function recordSale(pieceId: string, channelKey: string, sale: ManualSale): Promise<string> {
     const { data, error } = await supabase.rpc('record_marketplace_sale', {
